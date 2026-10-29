@@ -1,0 +1,23 @@
+info:
+  name: Login
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: https://mern.pinpointgolf.xyz/api/login
+  body:
+    type: json
+    data: |-
+      {
+        "login": "test",
+        "password": "COP4331"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

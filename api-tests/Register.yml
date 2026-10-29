@@ -1,0 +1,31 @@
+info:
+  name: Register
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: https://mern.pinpointgolf.xyz/api/register
+  body:
+    type: json
+    data: |-
+      {
+        "firstName": "Demo",
+        "lastName": "User",
+        "login": "demo{{rand}}",
+        "password": "abc123",
+        "email": "demo@example.com"
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: before-request
+      code: bru.setVar("rand", Date.now());
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
