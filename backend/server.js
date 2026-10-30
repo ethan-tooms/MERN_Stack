@@ -5,7 +5,7 @@ const mongoose = require('mongoose');
 
 const bcrypt = require('bcryptjs');
 const { User } = require('./models'); 
-const jwt = require('jsonwebtoken');  
+const jwt = require('jsonwebtoken');
 
 const app = express();
 app.use(cors());
@@ -31,11 +31,11 @@ app.post('/api/register', async (req, res) => {
     } 
     const hashedPass = await bcrypt.hash(password, 10)
     
-    const user = await User.create({ 
+    await User.create({ 
     firstName, lastName, 
     login, password: hashedPass, 
     email, role: 'user'})
-    return res.status(200).json({message: 'User successfully registered'})
+    return res.status(201).json({message: 'User successfully registered'})
   }
   catch{
     return res.status(500).json({error: 'Server error'})
