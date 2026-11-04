@@ -14,7 +14,6 @@ const roundSchema = new mongoose.Schema(
             required: [true, 'Course ID is required'],
             index: true
         },
-        // TODO: Check that this field doesnt need to be copied through the schema formatting
         courseName: {
             type: String,
             required: [true, 'Course name is required'],
