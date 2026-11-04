@@ -12,6 +12,17 @@ const courseSchema = new mongoose.Schema(
             required: [true, 'Address is required'],
             trim: true  
         },
+        location: {
+            type: {
+                type: String,
+                default: 'Point',
+                enum: ['Point']
+            },
+            coordinates: {
+                type: [Number],
+                required: true
+            }
+        },
         holes: [
             {number: Number, par: Number}
         ]
@@ -21,5 +32,7 @@ const courseSchema = new mongoose.Schema(
         versionKey: false
     }
 );
+
+courseSchema.index({ location: '2dsphere' });
 
 module.exports = mongoose.model('Course', courseSchema);
