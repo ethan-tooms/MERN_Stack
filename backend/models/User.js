@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 
+// Mongoose automatically adds an _id field to the schema
 const userSchema = new mongoose.Schema(
   {
     firstName: {
@@ -23,6 +24,11 @@ const userSchema = new mongoose.Schema(
       required: [true, 'Password is required']
     },
     email: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    phone: {
       type: String,
       default: '',
       trim: true
