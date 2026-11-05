@@ -15,7 +15,8 @@ if (!user) {
     lastName: "Aedo",
     login: "johnaedo",
     password: "$2b$10$Fpf80wOdwoKKcnVRhc68KOn8yJGNJFLcmgKC4qyueZcQXHD1xA.Vy",
-    email: "",
+    email: "cs@ucf.edu",
+    phone: "111-111-1111",
     role: "user"
   });
   user = { _id: result.insertedId };
@@ -32,7 +33,8 @@ if (!user2) {
     lastName: "test",
     login: "test",
     password: "$2b$10$Fpf80wOdwoKKcnVRhc68KOn8yJGNJFLcmgKC4qyueZcQXHD1xA.Vy",
-    email: "",
+    email: "test@example.com",
+    phone: "222-222-2222",
     role: "user"
   });
   user2 = { _id: result.insertedId };
