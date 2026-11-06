@@ -39,6 +39,10 @@ const userSchema = new mongoose.Schema(
       default: '',
       trim: true
     },
+    handicap: {
+      type: Number,
+      default: 0
+    },
     role: {
       type: String,
       default: 'user',
