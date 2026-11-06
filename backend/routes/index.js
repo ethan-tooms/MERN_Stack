@@ -12,4 +12,6 @@ router.use('/auth', require('./auth'));
 // router.use('/rounds', require('./rounds'));
 // router.use('/stats', require('./stats'));
 
+router.use('/docs', require('./docs'));
+
 module.exports = router;

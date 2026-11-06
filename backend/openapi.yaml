@@ -1,0 +1,235 @@
+openapi: 3.0.3
+info:
+  title: PinPoint API
+  description: |
+    REST API for PinPoint, a golf scorecard app.
+
+    **Authentication:** register (`POST /api/auth/register`) or log in
+    (`POST /api/auth/login`) to get a token, then click **Authorize** and paste it.
+    Protected routes expect the header `Authorization: Bearer <token>`.
+    A missing, invalid or expired token returns 401.
+
+    **Errors:** every error response is `{ "error": "message" }` with a real status code.
+  version: 1.0.0
+servers:
+  - url: http://localhost:5000
+    description: Local development
+  - url: https://mern.pinpointgolf.xyz
+    description: Production
+
+tags:
+  - name: Health
+  - name: Auth
+
+paths:
+  /api/health:
+    get:
+      tags: [Health]
+      summary: Health check
+      responses:
+        '200':
+          description: The server is running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new user
+      description: |
+        Creates a user and returns a token, so the user is logged in right away.
+        The password is stored as a bcrypt hash. Every new user gets the role `user`;
+        a `role` sent in the body is ignored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: User successfully registered
+                  token:
+                    type: string
+                    example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  user:
+                    $ref: '#/components/schemas/User'
+        '400':
+          description: Login or password missing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Login and password are required
+        '409':
+          description: Login already taken
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Login already exists
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in
+      description: Checks a login and password and returns a token for the protected routes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: User logged in
+                  token:
+                    type: string
+                    example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  user:
+                    $ref: '#/components/schemas/LoginUser'
+        '400':
+          description: Login or password missing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: login and password are required
+        '401':
+          description: Wrong login or password (same message for both)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Invalid login or password
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    ServerError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Server error
+    Unauthorized:
+      description: Missing, invalid or expired token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Invalid or expired token
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+
+    RegisterRequest:
+      type: object
+      required: [login, password]
+      properties:
+        firstName:
+          type: string
+          example: John
+        lastName:
+          type: string
+          example: Doe
+        login:
+          type: string
+          example: johndoe
+        password:
+          type: string
+          format: password
+          example: COP4331
+        email:
+          type: string
+          example: john@example.com
+
+    LoginRequest:
+      type: object
+      required: [login, password]
+      properties:
+        login:
+          type: string
+          example: johnaedo
+        password:
+          type: string
+          format: password
+          example: COP4331
+
+    User:
+      type: object
+      description: A user as returned by the API. The password is never included.
+      properties:
+        _id:
+          type: string
+          example: 6730f1c2a1b2c3d4e5f67890
+        firstName:
+          type: string
+        lastName:
+          type: string
+        login:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        role:
+          type: string
+          example: user
+
+    LoginUser:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 6730f1c2a1b2c3d4e5f67890
+        login:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
