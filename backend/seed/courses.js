@@ -6,7 +6,8 @@ const courses = [
         courseName: "Dubsdread Golf Course", 
         address: "549 W Par St, Orlando, FL 32804", 
         location: { type: "Point", coordinates: [(28.582884440411796, -81.38707701727697)]},
-        holes:[{number: 18, par: 70}]
+        // TODO: Split into two separate entries for holeNumber and par
+        holes:[{number: 18, par: 70, yards: 6500}] // TODO: Add yards to the schema and add it to the seed data
     },
     {
         courseName: "Winter Park Golf Course",

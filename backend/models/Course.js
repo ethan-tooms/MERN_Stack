@@ -23,8 +23,14 @@ const courseSchema = new mongoose.Schema(
                 required: true
             }
         },
+        numberOfHoles: {
+            type: Number
+        },
+        par: {
+            type: Number
+        },
         holes: [
-            {number: Number, par: Number}
+            {number: Number, par: Number, yards: Number}
         ]
     },
     {

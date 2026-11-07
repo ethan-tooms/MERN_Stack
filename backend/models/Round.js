@@ -25,8 +25,8 @@ const roundSchema = new mongoose.Schema(
         },
         status: {
             type: String,
-            enum: ['in-progress', 'completed'],
-            default: 'in-progress'
+            enum: ['not-started', 'in-progress', 'completed'],
+            default: 'not-started'
         },
         totalStrokes: {
             type: Number
@@ -38,8 +38,13 @@ const roundSchema = new mongoose.Schema(
             {
                 holeNumber: Number,
                 par: Number,
-                strokes: Number,
-                putts: Number
+                swing: [
+                    {
+                        club: {type: String, trim: true},
+                        swingType: {type: String, enum: ['stroke', 'putt'], default: 'stroke'},
+                        video: {type: String, trim: true} // Store video as file path
+                    } 
+                ]
             }
         ]
         
