@@ -3,14 +3,26 @@ const { Course } = require('../models');
 
 
 exports.list = async (req, res) => {
-    try{
-        const courses = await Course.find().sort({courseName: 1}) // 1 -> A-Z
-        return res.status(200).json(courses)
+    try {
+        let filter = {};   // empty = all courses
+
+        if (req.query.search) {
+        // escape special characters
+        const safe = req.query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        filter = {
+            $or: [
+                { courseName: { $regex: safe, $options: 'i' } },
+                { address:    { $regex: safe, $options: 'i' } }
+            ]
+        };
+        }
+
+        const courses = await Course.find(filter).sort({ courseName: 1 }); // 1 -> A-Z
+        return res.status(200).json(courses);
+    } catch {
+        return res.status(500).json({ error: 'Server error' });
     }
-    catch{
-        return res.status(500).json({error: 'Server error'})
-    }
-}
+};
 
 exports.listNearby = async (req, res) => {
     try{
