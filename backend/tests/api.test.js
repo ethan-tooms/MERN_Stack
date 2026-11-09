@@ -458,3 +458,26 @@ describe('PATCH /api/users/me', () => {
     expect(res.body.error).toBeDefined();
   });
 });
+
+describe('GET /api/auth/me', () => {
+  test('returns the logged-in user', async () => {
+    const token = await registerAndGetToken();
+    const res = await request(app).get('/api/auth/me').set(auth(token));
+    expect(res.status).toBe(200);
+    expect(res.body.user.login).toBe('tester');
+    expect(res.body.user.email).toBe('tester@example.com');
+    expect(res.body.user.password).toBeUndefined();
+  });
+
+  test('returns 401 without a token', async () => {
+    const res = await request(app).get('/api/auth/me');
+    expect(res.status).toBe(401);
+  });
+
+  test('returns 404 when the account no longer exists', async () => {
+    const token = await registerAndGetToken();
+    await User.deleteMany({});
+    const res = await request(app).get('/api/auth/me').set(auth(token));
+    expect(res.status).toBe(404);
+  });
+});

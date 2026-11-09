@@ -39,7 +39,25 @@ exports.login = async (req, res) => {
           login: user.login,
           firstName: user.firstName,
           lastName: user.lastName,
-          email: user.email
+          email: user.email,
+          phone: user.phone
         }
     });
+}
+
+exports.me = async (req, res) => {
+  const user = await User.findById(req.user.id);
+  if(!user){
+      return res.status(404).json({ error: 'User not found.'})
+  }
+  return res.status(200).json({
+    user: {
+      id: user._id,
+      login: user.login,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      email: user.email,
+      phone: user.phone
+    }
+  });
 }
