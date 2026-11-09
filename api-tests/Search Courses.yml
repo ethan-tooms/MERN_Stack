@@ -1,0 +1,39 @@
+info:
+  name: Search Courses
+  type: http
+  seq: 9
+
+http:
+  method: GET
+  url: "{{baseURL}}/api/courses?search=winter"
+  params:
+    - name: search
+      value: winter
+      type: query
+  auth: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        const body = res.getBody();
+
+        test("responds 200 OK", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+
+        test("every result has the search word in its name or address", function () {
+          expect(body).to.not.be.empty;
+          body.forEach((c) => {
+            const text = (c.courseName + " " + c.address).toLowerCase();
+            expect(text).to.include("winter");
+          });
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: Case-insensitive search on the course name and address.

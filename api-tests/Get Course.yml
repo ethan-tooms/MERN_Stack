@@ -1,0 +1,35 @@
+info:
+  name: Get Course
+  type: http
+  seq: 12
+
+http:
+  method: GET
+  url: "{{baseURL}}/api/courses/{{courseId}}"
+  auth: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        const body = res.getBody();
+
+        test("responds 200 OK", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+
+        test("returns the course asked for", function () {
+          expect(body._id).to.equal(bru.getVar("courseId"));
+        });
+
+        test("includes the holes", function () {
+          expect(body.holes).to.be.an("array").and.not.be.empty;
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: One course by id. Run List Courses first to set {{courseId}}.

@@ -1,0 +1,45 @@
+info:
+  name: Nearby Courses
+  type: http
+  seq: 10
+
+http:
+  method: GET
+  url: "{{baseURL}}/api/courses/nearby?lat=28.6024&lng=-81.2001&maxDistance=80000"
+  params:
+    - name: lat
+      value: "28.6024"
+      type: query
+    - name: lng
+      value: "-81.2001"
+      type: query
+    - name: maxDistance
+      value: "80000"
+      type: query
+  auth: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        const body = res.getBody();
+
+        test("responds 200 OK", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+
+        test("returns courses near UCF", function () {
+          expect(body).to.be.an("array").and.not.be.empty;
+        });
+
+        test("closest course comes first (Twin Rivers, Oviedo)", function () {
+          expect(body[0].courseName).to.equal("Twin Rivers Golf Club");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: Courses within maxDistance meters of UCF, closest first. 80000 m is about 50 miles.

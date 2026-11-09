@@ -5,27 +5,50 @@ info:
 
 http:
   method: POST
-  url: https://mern.pinpointgolf.xyz/api/register
+  url: "{{baseURL}}/api/auth/register"
   body:
     type: json
     data: |-
       {
         "firstName": "Demo",
         "lastName": "User",
-        "login": "demo{{rand}}",
-        "password": "abc123",
+        "login": "{{newLogin}}",
+        "password": "{{newPassword}}",
         "email": "demo@example.com"
       }
-  auth: inherit
+  auth: none
 
 runtime:
   scripts:
     - type: before-request
-      code: bru.setVar("rand", Date.now());
+      code: |-
+        // A new login every run, so Register never hits "Login already exists"
+        bru.setVar("newLogin", "demo" + Date.now());
+        bru.setVar("newPassword", "abc123");
+    - type: tests
+      code: |-
+        const body = res.getBody();
+
+        test("responds 201 Created", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+
+        test("returns a token", function () {
+          expect(body.token).to.be.a("string").and.not.be.empty;
+        });
+
+        test("new users get the role user", function () {
+          expect(body.user.role).to.equal("user");
+        });
+
+        test("never returns the password", function () {
+          expect(body.user).to.not.have.property("password");
+        });
 
 settings:
   encodeUrl: true
   timeout: 0
   followRedirects: true
   maxRedirects: 5
-  forwardAuthorizationHeader: false
+
+docs: Creates a new user with a random login and saves {{newLogin}} and {{newPassword}} for Login.

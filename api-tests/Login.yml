@@ -5,19 +5,49 @@ info:
 
 http:
   method: POST
-  url: https://mern.pinpointgolf.xyz/api/login
+  url: "{{baseURL}}/api/auth/login"
   body:
     type: json
     data: |-
       {
-        "login": "test",
-        "password": "COP4331"
+        "login": "{{newLogin}}",
+        "password": "{{newPassword}}"
       }
-  auth: inherit
+  auth: none
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        // Save the token for every protected request that follows
+        if (res.getStatus() === 200) {
+          bru.setVar("token", res.getBody().token);
+        }
+    - type: tests
+      code: |-
+        const body = res.getBody();
+
+        test("responds 200 OK", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+
+        test("returns a token", function () {
+          expect(body.token).to.be.a("string").and.not.be.empty;
+        });
+
+        test("returns the user that logged in, with email", function () {
+          expect(body.user.login).to.equal(bru.getVar("newLogin"));
+          expect(body.user).to.have.property("email");
+        });
+
+        test("never returns the password", function () {
+          expect(body.user).to.not.have.property("password");
+        });
 
 settings:
   encodeUrl: true
   timeout: 0
   followRedirects: true
   maxRedirects: 5
-  forwardAuthorizationHeader: false
+
+docs: Logs in as the user from Register and saves {{token}}. Run Register first.
