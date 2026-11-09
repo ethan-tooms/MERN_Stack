@@ -16,9 +16,9 @@ exports.errorHandler = (err, req, res, next) => {
 
   // Mongoose schema validation or type casting failures
   if (err.name === 'ValidationError' || err.name === 'CastError') {
-    return res.status(400).json({ error: err.message });
+    return res.status(400).json({ error: 'Some of the information sent is invalid.' });  
   }
-
+  
   // Unique index violation (e.g. two simultaneous registrations)
   if (err.code === 11000) {
     return res.status(409).json({ error: 'Resource already exists' });

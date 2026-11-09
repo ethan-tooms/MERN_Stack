@@ -6,4 +6,6 @@ const { requireAuth } = require('../middleware/auth');
 
 router.use(requireAuth);
 
+router.patch('/me', users.updateMe);
+
 module.exports = router
