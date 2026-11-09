@@ -2,10 +2,9 @@ const express = require('express');
 const router = express.Router();
 
 const courses = require('../controllers/coursesController');
-const { requireAuth } = require('../middleware/auth');
 
-
-router.use(requireAuth);
-
+router.get('/', courses.list);
+router.get('/nearby', courses.listNearby);
+router.get('/:id', courses.getCourse);
 
 module.exports = router

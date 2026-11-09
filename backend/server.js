@@ -10,7 +10,9 @@ app.use(express.json());
 
 //---------------------------- Routing --------------------------------------
 app.get('/openapi.yaml', (req, res) => res.redirect('/api/docs/openapi.yaml'));
-app.use('/api', require('./routes'));   
+app.use('/api', require('./routes'));
+const { errorHandler } = require('./middleware/errorHandler');
+app.use(errorHandler);
 
 //---------------------------- Start-Up set up -------------------------------
 async function start() {
