@@ -1,6 +1,6 @@
 require('dotenv').config();
 const mongoose = require("mongoose");
-const Course = require("../models/course");
+const Course = require("../models/Course");
 
 const courses = [
     {

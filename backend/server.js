@@ -10,7 +10,6 @@ app.use(express.json());
 
 //---------------------------- Routing --------------------------------------
 app.get('/openapi.yaml', (req, res) => res.redirect('/api/docs/openapi.yaml'));
-
 app.use('/api', require('./routes'));   
 
 //---------------------------- Start-Up set up -------------------------------
@@ -26,7 +25,10 @@ async function start() {
   app.listen(PORT, () => console.log(`Server running on port ${PORT}`) )
 }
 
-start().catch((err) => {
-  console.error('Database connection failed:', err.message);
-  process.exit(1);
-});
+if (require.main === module) {
+  start().catch((err) => {
+    console.error('Database connection failed:', err.message);
+    process.exit(1);
+  });
+}
+module.exports = app;

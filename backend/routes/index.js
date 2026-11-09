@@ -7,10 +7,10 @@ router.get('/health', (req, res) => {
 })
 
 router.use('/auth', require('./auth'));
-// router.use('/users', require('./users'));
-// router.use('/courses', require('./courses'));
-// router.use('/rounds', require('./rounds'));
-// router.use('/stats', require('./stats'));
+router.use('/users', require('./users'));
+router.use('/courses', require('./courses'));
+router.use('/rounds', require('./rounds'));
+router.use('/stats', require('./stats'));
 
 router.use('/docs', require('./docs'));
 
