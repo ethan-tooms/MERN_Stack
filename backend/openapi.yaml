@@ -20,6 +20,10 @@ servers:
 tags:
   - name: Health
   - name: Auth
+  - name: Users
+    description: The logged-in user's own profile. Needs a token.
+  - name: Courses
+    description: Golf courses. Public, no token needed.
 
 paths:
   /api/health:
@@ -133,6 +137,204 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
 
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Get the logged-in user
+      description: |
+        Returns the user the token belongs to. The app calls this on load to check
+        that the saved login is still valid and to get a fresh copy of the profile.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The logged-in user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/Profile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The account no longer exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: User not found.
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/users/me:
+    patch:
+      tags: [Users]
+      summary: Update my profile
+      description: |
+        Partial update: send only the fields to change; the others stay as they are.
+        Only `firstName`, `lastName`, `email` and `phone` can be changed here.
+        Anything else in the body (like `role`, `login` or `password`) is ignored.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileUpdate'
+      responses:
+        '200':
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Profile updated.
+                  user:
+                    $ref: '#/components/schemas/Profile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The account no longer exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: User not found.
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/courses:
+    get:
+      tags: [Courses]
+      summary: List courses
+      description: |
+        Every course, sorted A to Z by name. Add `search` to only get courses whose
+        name or address contains that text (case-insensitive), for example a city.
+      parameters:
+        - name: search
+          in: query
+          required: false
+          description: Text to look for in the course name or address
+          schema:
+            type: string
+            example: winter
+      responses:
+        '200':
+          description: The courses (an empty array if none match)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Course'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/courses/nearby:
+    get:
+      tags: [Courses]
+      summary: Courses near a location
+      description: |
+        Courses within `maxDistance` meters of the point, closest first.
+        The app gets `lat` and `lng` from the device's location.
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          description: Latitude
+          schema:
+            type: number
+            example: 28.6024
+        - name: lng
+          in: query
+          required: true
+          description: Longitude
+          schema:
+            type: number
+            example: -81.2001
+        - name: maxDistance
+          in: query
+          required: false
+          description: Search radius in meters (default 80000, about 50 miles)
+          schema:
+            type: number
+            default: 80000
+            example: 80000
+      responses:
+        '200':
+          description: The courses, closest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Course'
+        '400':
+          description: lat or lng is missing, empty or not a number
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                missing:
+                  summary: lat or lng missing
+                  value:
+                    error: Your location is needed to find nearby courses. Allow location access or browse all courses.
+                notNumber:
+                  summary: lat or lng not a number
+                  value:
+                    error: We couldn't read your location. Please try again.
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/courses/{id}:
+    get:
+      tags: [Courses]
+      summary: Get one course
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The course's _id
+          schema:
+            type: string
+            example: 6af1fb536c4c58e1680855c7
+      responses:
+        '200':
+          description: The course, with its holes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Course'
+        '400':
+          description: The id is not a valid id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Course not found.
+        '404':
+          description: No course has this id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Course not found.
+        '500':
+          $ref: '#/components/responses/ServerError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -149,6 +351,14 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             error: Server error
+    BadRequest:
+      description: The request body is not valid JSON, or a field has the wrong type
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Some of the information sent is invalid.
     Unauthorized:
       description: Missing, invalid or expired token
       content:
@@ -218,6 +428,94 @@ components:
         role:
           type: string
           example: user
+
+    Profile:
+      type: object
+      description: The user's profile as the app shows it. Never includes the password.
+      properties:
+        id:
+          type: string
+          example: 6730f1c2a1b2c3d4e5f67890
+        login:
+          type: string
+          example: johnaedo
+        firstName:
+          type: string
+          example: John
+        lastName:
+          type: string
+          example: Aedo
+        email:
+          type: string
+          example: cs@ucf.edu
+        phone:
+          type: string
+          example: 407-555-0100
+
+    ProfileUpdate:
+      type: object
+      description: Send only the fields to change.
+      properties:
+        firstName:
+          type: string
+          example: Lydia
+        lastName:
+          type: string
+        email:
+          type: string
+          example: new@example.com
+        phone:
+          type: string
+          example: 407-555-0100
+
+    Hole:
+      type: object
+      properties:
+        number:
+          type: integer
+          example: 1
+        par:
+          type: integer
+          example: 4
+        yards:
+          type: integer
+          example: 405
+
+    Course:
+      type: object
+      properties:
+        _id:
+          type: string
+          example: 6af1fb536c4c58e1680855c7
+        courseName:
+          type: string
+          example: Twin Rivers Golf Club
+        address:
+          type: string
+          description: '"street, city, ST zip" — the app splits it at the commas'
+          example: 2100 Ekana Dr, Oviedo, FL 32765
+        location:
+          type: object
+          properties:
+            type:
+              type: string
+              example: Point
+            coordinates:
+              type: array
+              description: '[longitude, latitude] — longitude first'
+              items:
+                type: number
+              example: [-81.1762319143204, 28.655854640988856]
+        numberOfHoles:
+          type: integer
+          example: 18
+        par:
+          type: integer
+          example: 72
+        holes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Hole'
 
     LoginUser:
       type: object
