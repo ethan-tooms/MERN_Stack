@@ -45,15 +45,26 @@ export interface CourseHole {
   yards?: number
 }
 
+/** not-loaded: only name + location known yet. Holes load on GET /api/courses/:id or start round. */
+export type HolesStatus = 'not-loaded' | 'complete' | 'partial' | 'none'
+
+/** A golf course found in OpenStreetMap and cached by the backend. */
 export interface Course {
   _id: string
+  osm: { type: 'node' | 'way' | 'relation'; id: number }
   courseName: string
-  address: string
-  /** GeoJSON point, coordinates are [lng, lat] */
+  address?: string
+  city?: string
+  state?: string
+  website?: string
+  /** GeoJSON point (center of the course outline), coordinates are [lng, lat] */
   location: { type: 'Point'; coordinates: [number, number] }
+  holesStatus: HolesStatus
   numberOfHoles?: number
   par?: number
   holes: CourseHole[]
+  /** Only in nearby / search results: distance from the lat / lng sent */
+  distanceMeters?: number
 }
 
 export interface GeoLocation {
@@ -77,6 +88,8 @@ export interface Shot {
 export interface HoleScore {
   holeNumber: number
   par: number
+  /** true when OpenStreetMap had no par for this hole (it starts at 4) */
+  parEstimated?: boolean
   strokes: number | null
   putts: number | null
   shots: Shot[]

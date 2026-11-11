@@ -38,10 +38,13 @@ Removed: Continue with Apple / Google, Sign in with Face ID.
 | Element | Behaviour in Figma | Data / API |
 | --- | --- | --- |
 | Header "Good afternoon, Alex" + avatar | Avatar shows a toast | User's first name from login |
-| Search box | Filters the list by name as you type; "No courses found / Try another search." when empty | ✅ `GET /api/courses?search=` (or filter client-side) |
-| "N courses nearby" + Sort: Distance / Your average / Name | Tap cycles the sort | Client-side |
-| Course cards | Name, distance (mi), holes, par, "Played 6× · Last: Oct 18", Your avg badge or "Not yet played". Tap to select. | ✅ `GET /api/courses/nearby?lat&lng` for the list. Badges are **calculated on the phone** from `GET /api/rounds` (see below). Nothing extra is stored. |
-| Start round at {course} (sticky green button) | Begins a fresh round on the selected course → Live Scoring | 🆕 start a round on the server `{ courseId }` |
+| Location | On first open, iPhone asks "Allow Pinpoint to use your location?". Denied → no nearby list; message "Turn on location to see courses near you, or search by name." | Phone GPS |
+| Course list | **The 10 nearest golf courses from OpenStreetMap**, closest first. While loading: "Finding courses near you…" | 🔧 `GET /api/courses/nearby?lat&lng` (#5) |
+| Search box | **Searches OpenStreetMap by course name.** Starts after 2 characters and a 300 ms pause in typing; partial words work ("tusc" → Tuscawilla Country Club). Results (up to 10, within ~60 mi, nearest first) replace the list under the title "Results for 'tusc'". Clearing the box brings back the 10 nearest. Empty: "No golf courses named 'xyz' near you." | 🆕 `GET /api/courses/search?q&lat&lng` (#6) |
+| "10 courses nearby" + Sort: Distance / Your average / Name | Tap cycles the sort (applies to nearby and search results) | Client-side |
+| Course cards | Name, distance (mi), city, then holes · par once known (otherwise just the city), "Played 6× · Last: Oct 18", Your avg badge or "Not yet played". Tap to select. | From #5 / #6. Badges are **calculated on the phone** from `GET /api/rounds` (see below). |
+| Credit line | Small "© OpenStreetMap contributors" under the list (required by OpenStreetMap's license) | none |
+| Start round at {course} (sticky green button) | Begins a fresh round on the selected course → Live Scoring. If the course's holes aren't loaded yet: "Loading scorecard…" first. | 🆕 `POST /api/rounds { courseId }` (#8), which loads holes from OpenStreetMap if needed |
 
 Removed: the mini map (distance pins, "Using your location"), the chips (Nearby, Played before,
 18 holes, 9 holes), the filter button / sheet (search radius, course access), and the tee sheet
@@ -62,7 +65,7 @@ Removed: the mini map (distance pins, "Using your location"), the chips (Nearby,
 No new fields, collections or routes. `GET /api/rounds` must return each round's `courseId`, `date`,
 `status` and `totalStrokes`.
 
-✅ Courses screen finalized.
+✅ Courses screen finalized. **Not yet in the Figma design:** location prompt, loading states, search results from OpenStreetMap and the credit line (the design still uses a fixed sample list).
 
 ## 3. Live Scoring (hole view): ✅ Finalized
 
@@ -172,6 +175,6 @@ The bottom nav is shown on Courses and Stats, not during Live Scoring or the Sho
 ## Backend facts that affect the screens
 
 - Login uses `login` (username) + password, not email.
-- Course model: name, address, location, par, holes `{number, par, yards}`. **No tees, rating/slope or green coordinates.**
+- Courses come from **OpenStreetMap** (nearest 10 and name search), cached in MongoDB with holes `{number, par, yards}`. **No tees, rating/slope or green coordinates.** Some courses have no hole data in OpenStreetMap (open decision in API_REQUESTS.md).
 - Round model exists (`score[].swing[]` with club / swingType / video), but **no routes are built** for rounds or stats yet.
 - The web app already calls `GET/POST /api/rounds`, `GET/DELETE /api/rounds/:id`, so mobile should reuse that shape.

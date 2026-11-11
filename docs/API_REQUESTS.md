@@ -7,7 +7,7 @@ Every request the iPhone app will send, worked out from the finalized screens in
 - Base URL: `https://mern.pinpointgolf.xyz` (dev: `http://<your-laptop-ip>:5000`, since the phone can't reach `localhost`)
 - All bodies are JSON unless noted. Every error is `{ "error": "Message for people" }` with a real status code.
 - 🔒 = needs `Authorization: Bearer <token>`. The user always comes from the token (`req.user.id`), never from the URL or body.
-- Status: ✅ built · 🔧 built, needs a change · 🆕 new (stub in `backend/controllers/roundsController.js` returns 501 until built)
+- Status: ✅ built · 🔧 built, needs a change · 🆕 new (a stub in `backend/controllers/` returns 501 until built)
 
 ## Summary
 
@@ -17,9 +17,9 @@ Every request the iPhone app will send, worked out from the finalized screens in
 | 2 | 🔧 | POST | `/api/auth/login` | Login → Sign in | P1 |
 | 3 | 🔧 | GET | `/api/auth/me` 🔒 | App launch ("Keep me signed in"), Profile header | P1 |
 | 4 | 🔧 | PATCH | `/api/users/me` 🔒 | Profile → Save changes, My bag | P2 |
-| 5 | ✅ | GET | `/api/courses/nearby?lat&lng&maxDistance` | Courses list | P1 |
-| 6 | ✅ | GET | `/api/courses?search=` | Courses search box | P1 |
-| 7 | ✅ | GET | `/api/courses/:id` | Live Scoring (hole par / yards) | P1 |
+| 5 | 🔧 | GET | `/api/courses/nearby?lat&lng` | Courses list: the 10 nearest courses, from OpenStreetMap | P1 |
+| 6 | 🆕 | GET | `/api/courses/search?q&lat&lng` | Courses search box: course names from OpenStreetMap | P1 |
+| 7 | 🔧 | GET | `/api/courses/:id` | Live Scoring (hole par / yards), holes loaded from OpenStreetMap | P1 |
 | 8 | 🆕 | POST | `/api/rounds` 🔒 | Courses → Start round | P1 |
 | 9 | 🆕 | PUT | `/api/rounds/:id/holes/:holeNumber` 🔒 | Shot logger → Update scorecard | P1 |
 | 10 | 🆕 | POST | `/api/rounds/:id/holes/:holeNumber/shots` 🔒 | Shot logger → Log shot | P1 |
@@ -31,6 +31,9 @@ Every request the iPhone app will send, worked out from the finalized screens in
 
 P1 = needed for the demo flow (sign in → start round → log shots → finish → see it in Rounds / Stats).
 P2 = profile editing. P3 = video upload (needs `multer` and file storage).
+
+**Courses come from OpenStreetMap**, not a hand-made list. See [Courses from OpenStreetMap](#courses-from-openstreetmap)
+below for how #5–#7 find courses and holes, and what MongoDB caches.
 
 **No stats routes.** Stats, the Courses "Your avg / Played 6×" badges and Scoring by par are all
 calculated on the phone from #13. `routes/stats.js` can stay empty.
@@ -57,8 +60,33 @@ calculated on the phone from #13. `routes/stats.js` can stay empty.
 
 ### Course
 
-Unchanged from today (`models/Course.js`): `_id`, `courseName`, `address`, `location` (`[lng, lat]`),
-`numberOfHoles`, `par`, `holes: [{ number, par, yards }]`.
+Found in OpenStreetMap and cached in the `courses` collection (see [Courses from OpenStreetMap](#courses-from-openstreetmap)).
+
+```json
+{
+  "_id": "6740c1...",
+  "osm": { "type": "relation", "id": 4446663 },
+  "courseName": "Tuscawilla Country Club",
+  "address": "1500 Winter Springs Boulevard, Winter Springs, FL 32708",
+  "city": "Winter Springs",
+  "state": "FL",
+  "website": "https://www.tuscawillacc.com/",
+  "location": { "type": "Point", "coordinates": [-81.2502605, 28.6719138] },
+  "holesStatus": "complete",
+  "numberOfHoles": 18,
+  "par": 72,
+  "holes": [{ "number": 1, "par": 4, "yards": 381 }, { "number": 2, "par": 5, "yards": 512 }],
+  "distanceMeters": 9180
+}
+```
+
+- `osm` is the OpenStreetMap id. It's unique: the same course is never cached twice.
+- `location` is the center of the course outline, `[lng, lat]`.
+- `holesStatus`: `not-loaded` (only the name and location are known yet), `complete` (every hole has a par),
+  `partial` (some holes missing), or `none` (OpenStreetMap has no holes for it).
+  `holes`, `numberOfHoles` and `par` are filled once holes are loaded (#7 or #8).
+- `yards` is the length of OpenStreetMap's tee-to-green line for the hole. It's left out when unknown.
+- `distanceMeters` is only in #5 and #6 responses: the distance from the `lat` / `lng` sent.
 
 ### Round (new shape for `models/Round.js`)
 
@@ -159,21 +187,37 @@ Send only what changed:
 
 ---
 
-## Courses (built, no changes)
+## Courses
 
-### 5. ✅ `GET /api/courses/nearby?lat=28.60&lng=-81.20&maxDistance=80000`
+None of these need a login. The app always sends the phone's location (`lat`, `lng`).
+If location is off, the app skips #5 and asks the user to search (#6 without `lat` / `lng`).
 
-**200** `Course[]`, closest first. **400** when lat / lng are missing or not numbers.
+### 5. 🔧 10 nearest courses: `GET /api/courses/nearby?lat=28.6024&lng=-81.2001`
 
-### 6. ✅ `GET /api/courses?search=winter`
+- **200** `Course[]`: the **10 nearest named golf courses**, closest first, each with `distanceMeters`.
+  Holes are not loaded yet (`holesStatus: "not-loaded"` for new ones).
+- **400** when `lat` / `lng` are missing or not numbers. **502** `"Can't reach the course map right now. Try again."`
+  only if OpenStreetMap fails **and** nothing is cached nearby.
+- Change from today: courses come from OpenStreetMap instead of the seeded list; always 10; `maxDistance` is gone.
+- How: [Finding the nearest courses](#finding-the-nearest-courses).
 
-**200** `Course[]`, A–Z, filtered by name or address.
+### 6. 🆕 Search by name: `GET /api/courses/search?q=tusc&lat=28.6024&lng=-81.2001`
 
-### 7. ✅ `GET /api/courses/:id`
+- `q`: at least 2 characters. Partial words match (`tusc` → Tuscawilla Country Club).
+- `lat` / `lng` optional. With them, results are limited to about **100 km (60 mi)** around the user and
+  sorted by distance. Without them, the search covers the US.
+- **200** `Course[]`, up to **10**, each with `distanceMeters` when `lat` / `lng` were sent. `[]` if nothing matches.
+- **400** `q` shorter than 2 characters. **502** search service unavailable.
+- New route: register it **before** `/:id` in `routes/courses.js`. The existing `GET /api/courses?search=`
+  stays for the web app (it searches cached courses only).
+- How: [Searching by name](#searching-by-name).
 
-**200** `Course` · **400 / 404** `"Course not found."`
+### 7. 🔧 One course with holes: `GET /api/courses/:id`
 
----
+- **200** `Course` with `holes` loaded. The first time a course is opened its holes are fetched from
+  OpenStreetMap and cached; after that it's instant.
+- **400 / 404** `"Course not found."`
+- Change from today: load holes when `holesStatus` is `not-loaded`. How: [Loading a course's holes](#loading-a-courses-holes).
 
 ## Rounds
 
@@ -189,6 +233,8 @@ All 🔒. A round that isn't the user's must return **404** (not 403), so ids ca
   course's holes (`par` filled, `strokes` / `putts` `null`, `shots` `[]`). Copy `courseName` and `totalPar`.
 - **400** missing / invalid `courseId` · **404** `"Course not found."`
 - The app always starts a fresh round from the green **Start round** button.
+- If the course's holes aren't loaded yet, load them first (same as #7). Holes OpenStreetMap doesn't have
+  start at **par 4** and are flagged `parEstimated: true` in `score[]` (see open decision below).
 
 > The existing web app also POSTs a whole finished round to this route
 > (`{ courseId, courseName, date, status: "completed", score: [{ holeNumber, par, strokes, putts }] }`).
@@ -267,10 +313,98 @@ Sent by **Discard round**, **leaving from hole 1**, and **Delete round** on Roun
 
 ---
 
+## Courses from OpenStreetMap
+
+The backend is the only part that talks to OpenStreetMap. The phone only calls #5–#7. That keeps one
+cache for everyone, one place to handle slow or failed lookups, and the services' usage rules in one place.
+All three services below are free and need no API key.
+
+| Job | Service | Speed seen in testing |
+| --- | --- | --- |
+| 10 nearest courses (#5) | Overpass API `https://overpass-api.de/api/interpreter` | 55 s for a 25 km search (busy public server) |
+| Search by name (#6) | Photon `https://photon.komoot.io/api/` | under 1 s |
+| A course's holes (#7, #8) | Overpass API | a few seconds per course |
+
+Send a `User-Agent` that names the app (e.g. `PinPointGolf/1.0 (+https://mern.pinpointgolf.xyz)`) on every
+request, and keep traffic light: these are shared public servers. The app must show
+**"© OpenStreetMap contributors"** on the Courses screen (OpenStreetMap's license requires it).
+
+### Finding the nearest courses
+
+1. Look in MongoDB first: `Course.find({ location: { $near: { $geometry: { type: "Point", coordinates: [lng, lat] }, $maxDistance: 50000 } } }).limit(10)`.
+2. If 10 were found and this area was looked up in the last **30 days**, return them. Done.
+3. Otherwise ask Overpass for named golf courses around the user, widening until there are 10:
+
+   ```
+   [out:json][timeout:60];
+   nwr["leisure"="golf_course"]["name"](around:25000,28.6024,-81.2001);
+   out tags center;
+   ```
+
+   Try 25 km, then 50 km, then 100 km. Each result has `type`, `id`, `center { lat, lon }` and `tags`
+   (`name`, `addr:street`, `addr:housenumber`, `addr:city`, `addr:state`, `addr:postcode`, `website`).
+4. Upsert each course by `osm.type` + `osm.id` (`holesStatus: "not-loaded"` for new ones), remember that this
+   area was looked up (e.g. an `areaLookups` collection with a rounded lat/lng and a date), and return the
+   10 nearest with `distanceMeters`.
+5. If Overpass fails or times out, return whatever is cached nearby. Return 502 only if nothing is.
+
+Tested from UCF (28.6024, -81.2001): 19 named courses within 25 km; the nearest were Fairways Golf Club
+(2.8 mi), Twin Rivers (3.5 mi), Eastwood (5.2 mi), Tuscawilla (5.7 mi) and Stoneybrook (6.0 mi).
+
+Overpass is slow when busy, so **before the demo, open the Courses screen once at the demo location** to
+fill the cache.
+
+Courses mapped without a name are skipped: they can't be shown or searched.
+
+### Searching by name
+
+Ask Photon, limited to golf courses, with a box of about ±0.9° (≈ 100 km) around the user:
+
+```
+GET https://photon.komoot.io/api/?q=tusc&osm_tag=leisure:golf_course&limit=10&bbox=-82.10,27.70,-80.30,29.50
+```
+
+(`bbox` is `minLng,minLat,maxLng,maxLat`. Leave it out when no location was sent.) Each feature has
+`geometry.coordinates` (`[lng, lat]`) and `properties` (`name`, `osm_type` `R`/`W`/`N` = relation/way/node,
+`osm_id`, `street`, `housenumber`, `city`, `state`, `postcode`). Upsert each into `courses` the same way as
+above, then return them sorted by distance.
+
+Tested: `tusc` → Tuscawilla Country Club, `dubs` → Dubsdread Golf Course, `stoneybrook`, `north shore`
+and `winter park` all found their course in under a second.
+
+Overpass can't do this job: a name search over 80 km timed out after 65 seconds.
+
+### Loading a course's holes
+
+When #7 or #8 needs holes and `holesStatus` is `not-loaded`:
+
+```
+[out:json][timeout:60];
+relation(4446663);        // or way(<id>) when osm.type is "way"
+map_to_area->.a;
+way["golf"="hole"](area.a);
+out tags geom;
+```
+
+Each hole way has `tags.ref` (hole number), `tags.par` and its tee-to-green line (`geometry`, a list of
+`{ lat, lon }`). Save `holes: [{ number, par, yards }]` sorted by number, with `yards` = the line's length
+(sum of the distances between its points, in meters × 1.0936). Then set `numberOfHoles`, `par`
+(sum of pars) and `holesStatus`: `complete` / `partial` / `none`. Save `holesFetchedAt`; reload after 90 days.
+
+Tested: Tuscawilla Country Club has all 18 holes with par (total 72, matching the old seed file), plus
+18 greens, 22 tees and 75 bunkers. Earlier checks found full or partial holes for Dubsdread, Winter Park,
+Twin Rivers and Stoneybrook.
+
+### Open decision: holes OpenStreetMap doesn't have
+
+Some courses have no holes (or some missing). The plan above starts those holes at **par 4** with
+`parEstimated: true`. The app would then need a way to fix the par on Live Scoring (for example,
+tapping "Par 4?" on the hole). That screen change isn't designed yet.
+
 ## The demo flow, request by request
 
 1. Sign in → **#2** (or Register → **#1**). Launch with a saved token → **#3**.
-2. Courses screen → **#5** (and **#13** for the badges). Typing in search → **#6**.
+2. Courses screen → **#5** with the phone's location (and **#13** for the badges). Typing in search → **#6**.
 3. Start round → **#8**, then **#7** for the hole pars and yards.
 4. At the ball → **#10** for each shot (+ **#15** if a swing video was recorded).
 5. Update scorecard → **#9**.

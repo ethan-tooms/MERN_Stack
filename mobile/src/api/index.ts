@@ -46,20 +46,32 @@ export const api = {
 
   /* ---------- Courses ---------- */
 
-  /** #5 Courses list, closest first. maxDistance in meters (default 80 km ≈ 50 mi). */
-  nearbyCourses: (lat: number, lng: number, maxDistance = 80000) =>
+  /** #5 Courses list: the 10 nearest golf courses (OpenStreetMap), closest first. */
+  nearbyCourses: (lat: number, lng: number) =>
     request<Course[]>(
       'GET',
-      `/api/courses/nearby?${new URLSearchParams({ lat: String(lat), lng: String(lng), maxDistance: String(maxDistance) })}`,
+      `/api/courses/nearby?${new URLSearchParams({ lat: String(lat), lng: String(lng) })}`,
       undefined,
       { auth: false },
     ),
 
-  /** #6 Courses search box (name or address). */
-  searchCourses: (search: string) =>
-    request<Course[]>('GET', `/api/courses?${new URLSearchParams({ search })}`, undefined, { auth: false }),
+  /**
+   * #6 Courses search box: course names from OpenStreetMap (2+ characters, partial words match).
+   * Pass the phone's location to keep results within ~60 mi, nearest first. Call it after a
+   * 300 ms pause in typing (see debounce below), not on every keystroke.
+   */
+  searchCourses: (q: string, near?: { lat: number; lng: number }) =>
+    request<Course[]>(
+      'GET',
+      `/api/courses/search?${new URLSearchParams({
+        q: q.trim(),
+        ...(near ? { lat: String(near.lat), lng: String(near.lng) } : {}),
+      })}`,
+      undefined,
+      { auth: false },
+    ),
 
-  /** #7 One course with its holes (Live Scoring par / yards). */
+  /** #7 One course with its holes (loaded from OpenStreetMap the first time). */
   getCourse: (courseId: string) =>
     request<Course>('GET', `/api/courses/${id(courseId)}`, undefined, { auth: false }),
 
@@ -101,6 +113,21 @@ export const api = {
     )
   },
 }
+
+/* ---------- Helpers ---------- */
+
+/** Wait until the user stops typing before searching: debounce(search, 300). */
+export function debounce<A extends unknown[]>(fn: (...args: A) => void, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return (...args: A) => {
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => fn(...args), ms)
+  }
+}
+
+/** "5.7 mi" for a course card. */
+export const milesAway = (c: Course) =>
+  c.distanceMeters == null ? '' : `${(c.distanceMeters / 1609.34).toFixed(1)} mi`
 
 /* ---------- Calculated on the phone (no API route) ---------- */
 

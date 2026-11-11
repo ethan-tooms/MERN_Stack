@@ -56,3 +56,13 @@ exports.getCourse = async (req, res) => {
     } 
     return res.status(200).json(course)
 }
+
+// #6 GET /api/courses/search?q=tusc&lat=28.6&lng=-81.2
+// Search golf courses by name in OpenStreetMap through Photon (https://photon.komoot.io/api/),
+// limited to osm_tag=leisure:golf_course, with a ~100 km bbox around lat/lng when sent.
+// Upsert each result into Course by osm type + id, return up to 10 nearest with distanceMeters.
+// 400 if q is shorter than 2 characters. Full steps: docs/API_REQUESTS.md "Searching by name".
+// Stub: answers 501 until built.
+exports.searchOsm = async (req, res) => {
+    return res.status(501).json({ error: 'Not implemented yet.' });
+}
