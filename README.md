@@ -8,6 +8,13 @@ mobile/      PinPoint mobile app (coming later)
 api-tests/   Bruno API tests
 ```
 
+## Mobile app design
+
+- **Clickable prototype:** [PinPoint Mobile Design (prototype)](https://www.figma.com/proto/loNY0cv6787Rt6otbCAQIc/PinPoint-Mobile-Design?node-id=5-3): tap through the app in your browser.
+- **Design file:** [PinPoint Mobile Design (Figma)](https://www.figma.com/design/loNY0cv6787Rt6otbCAQIc/PinPoint-Mobile-Design?node-id=5-3)
+- Anyone with these links can view them (choose "Continue as guest" if Figma asks you to sign in).
+- Screen-by-screen behaviour: [docs/SCREENS.md](docs/SCREENS.md). API requests the app sends: [docs/API_REQUESTS.md](docs/API_REQUESTS.md).
+
 ## Web app setup
 
 ```

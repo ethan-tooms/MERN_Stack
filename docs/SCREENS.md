@@ -1,6 +1,10 @@
 # PinPoint mobile: screen inventory
 
-Source: Figma code layer "Add Shot Scorecard Saving" (PinPoint team folder, file "Untitled").
+Source: Figma file **PinPoint Mobile Design**, code layer "Add Shot Scorecard Saving".
+
+- Clickable prototype: https://www.figma.com/proto/loNY0cv6787Rt6otbCAQIc/PinPoint-Mobile-Design?node-id=5-3
+- Design file: https://www.figma.com/design/loNY0cv6787Rt6otbCAQIc/PinPoint-Mobile-Design?node-id=5-3
+
 Purpose: lock down every screen's layout and behaviour **before** wiring anything, so the
 API calls fall out of this list instead of being guessed.
 
