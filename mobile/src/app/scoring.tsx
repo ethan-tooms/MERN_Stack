@@ -98,7 +98,7 @@ export default function Scoring() {
 
       <View style={s.strip}>
         <View style={s.stripHead}>
-          <Pressable disabled={nines < 2} onPress={() => setNine(nine ? 0 : 1)} hitSlop={8}>
+          <Pressable accessibilityRole="button" disabled={nines < 2} onPress={() => setNine(nine ? 0 : 1)} hitSlop={8}>
             <T weight="bold" style={{ color: '#5c6962', fontSize: 12, letterSpacing: 1 }}>
               {nine ? 'BACK 9' : 'FRONT 9'} {nines > 1 ? '⇄' : ''}
             </T>

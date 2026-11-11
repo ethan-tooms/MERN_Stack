@@ -112,7 +112,7 @@ export default function Profile() {
             Account
           </T>
           {!editing && (
-            <Pressable onPress={startEdit} style={s.edit}>
+            <Pressable accessibilityRole="button" onPress={startEdit} style={s.edit}>
               <T weight="bold" style={{ color: colors.green, fontSize: 13 }}>
                 Edit profile
               </T>

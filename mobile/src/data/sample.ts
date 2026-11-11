@@ -4,7 +4,7 @@
  * without changes. Courses are the 10 nearest to UCF found in OpenStreetMap; pars / yards come from
  * backend/seed/courses.js where it has the course, otherwise holes load when a round starts.
  */
-import type { Club, Course, HoleScore, Round, User } from "@/api"
+import type { Club, Course, HoleScore, Round } from "@/api"
 
 export const sampleCourses: Course[] = [
   {
@@ -634,15 +634,6 @@ export const defaultPars = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 4, 3, 5, 4, 4, 3, 4, 5
 
 export const defaultBag: Club[] = ["Driver", "3W", "5W", "4H", "5i", "6i", "7i", "8i", "9i", "PW", "GW", "SW", "LW"]
 
-export const sampleUser: User = {
-  id: "u1",
-  login: "alexmorgan",
-  firstName: "Alex",
-  lastName: "Morgan",
-  email: "alex.morgan@email.com",
-  phone: "",
-  bag: defaultBag,
-}
 
 /** Builds a finished sample round: par on every hole plus the given extra strokes per hole. */
 function sampleRound(id: string, course: Course, date: string, extra: number[], putts: number[]): Round {

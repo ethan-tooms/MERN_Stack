@@ -1,32 +1,40 @@
 /** Login (the first screen). */
 import { Ionicons } from '@expo/vector-icons'
-import { router } from 'expo-router'
+import { Redirect, router } from 'expo-router'
 import { useState } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { ApiError } from '@/api'
 import { Brand, Button, Field, T } from '@/components/ui'
 import { useApp } from '@/state/app-state'
 import { colors, shadow } from '@/theme'
 
 export default function Login() {
-  const { signIn, notify } = useApp()
+  const { user, ready, signIn, notify } = useApp()
   const insets = useSafeAreaInsets()
-  const [username, setUsername] = useState('alexmorgan')
-  const [password, setPassword] = useState('pinpoint24')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
   const [show, setShow] = useState(false)
   const [keep, setKeep] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
 
-  function submit() {
-    if (!username.trim() || !password) return
+  // Signed in from a saved session: skip the login screen.
+  if (ready && user) return <Redirect href="/courses" />
+
+  async function submit() {
+    if (!username.trim() || !password || busy) return
     setBusy(true)
-    // Sample data: later api.login(username, password) (#2), and save the token when "Keep me signed in" is on.
-    setTimeout(() => {
-      setBusy(false)
-      signIn(username)
+    setError('')
+    try {
+      await signIn(username, password, keep) // #2 POST /api/auth/login
       router.replace('/courses')
-    }, 700)
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Something went wrong. Please try again.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -45,7 +53,10 @@ export default function Login() {
             label="Username"
             icon="person-outline"
             value={username}
-            onChangeText={setUsername}
+            onChangeText={(v) => {
+              setUsername(v)
+              setError('')
+            }}
             autoCapitalize="none"
             autoComplete="username"
             textContentType="username"
@@ -53,7 +64,7 @@ export default function Login() {
           <Field
             label="Password"
             labelRight={
-              <Pressable onPress={() => notify('Password reset link sent.')} hitSlop={8}>
+              <Pressable accessibilityRole="button" onPress={() => notify('Password reset link sent.')} hitSlop={8}>
                 <T weight="bold" style={{ color: colors.green, marginBottom: 7 }}>
                   Forgot?
                 </T>
@@ -61,7 +72,10 @@ export default function Login() {
             }
             icon="lock-closed-outline"
             value={password}
-            onChangeText={setPassword}
+            onChangeText={(v) => {
+              setPassword(v)
+              setError('')
+            }}
             secureTextEntry={!show}
             autoCapitalize="none"
             textContentType="password"
@@ -76,12 +90,18 @@ export default function Login() {
             <View style={[s.box, keep && s.boxOn]}>{keep && <Ionicons name="checkmark" size={16} color={colors.white} />}</View>
             <T style={{ fontSize: 16 }}>Keep me signed in</T>
           </Pressable>
+          {!!error && (
+            <View style={s.alert} accessibilityRole="alert">
+              <Ionicons name="alert-circle-outline" size={18} color={colors.error} />
+              <T style={{ color: colors.error, flex: 1 }}>{error}</T>
+            </View>
+          )}
           <Button title="Sign in  →" onPress={submit} busy={busy} disabled={!username.trim() || !password} />
         </View>
 
         <View style={[s.footer, { paddingBottom: insets.bottom + 24 }]}>
           <T style={{ color: '#5c6963' }}>New to Pinpoint? </T>
-          <Pressable onPress={() => router.push('/register')}>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/register')}>
             <T weight="bold" style={{ color: colors.green }}>
               Create an account
             </T>
@@ -109,4 +129,5 @@ const s = StyleSheet.create({
   box: { width: 24, height: 24, borderRadius: 7, borderWidth: 1, borderColor: '#c9d1cb', alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: colors.green, borderColor: colors.green },
   footer: { flexDirection: 'row', justifyContent: 'center', marginTop: 27 },
+  alert: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, marginBottom: 14, borderRadius: 14, backgroundColor: '#fbecea' },
 })

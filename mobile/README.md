@@ -3,8 +3,23 @@
 React Native app built with [Expo](https://docs.expo.dev/) (SDK 58), run on an iPhone through Xcode.
 Screens follow the Figma design: [prototype](https://www.figma.com/proto/loNY0cv6787Rt6otbCAQIc/PinPoint-Mobile-Design?node-id=5-3).
 
-**Right now it runs on sample data** (`src/data/sample.ts`). Nothing is sent to the backend yet.
-The request functions for the real API are ready in `src/api/` (see `docs/API_REQUESTS.md`).
+**Connected to the backend:** Login, Register and "Keep me signed in" use the real API
+(`POST /api/auth/login`, `POST /api/auth/register`, `GET /api/auth/me`), so accounts are real MongoDB users.
+**Still sample data** (`src/data/sample.ts`): courses, rounds, stats and profile edits, until those
+backend routes are built. The request functions for every route are ready in `src/api/`
+(see `docs/API_REQUESTS.md`).
+
+## Which server it talks to
+
+By default the app uses the live API at `https://mern.pinpointgolf.xyz`. To use a backend running on
+your laptop instead, start the app with:
+
+```bash
+EXPO_PUBLIC_API_URL=http://<your-laptop-ip>:5050 npx expo run:ios --device
+```
+
+Use your laptop's Wi-Fi IP address (the phone can't reach `localhost`), and a port other than 5000:
+on a Mac, port 5000 is taken by AirPlay Receiver (`PORT=5050 npm run dev` in `backend/`).
 
 ## Run it on your iPhone
 
@@ -66,8 +81,8 @@ npx eslint src
 
 ## Not built yet
 
-- Talking to the backend (switch each action in `src/state/app-state.tsx` to its `api.*` call)
+- Talking to the backend for everything except sign-in (switch each remaining action in
+  `src/state/app-state.tsx` to its `api.*` call as the routes are built)
 - Phone GPS for nearby courses and shot locations (`expo-location`)
 - Swing video recording and upload (`expo-camera`, compression)
-- Staying signed in between launches (`expo-secure-store`)
 - Real hole maps from OpenStreetMap (placeholders are marked in the code)

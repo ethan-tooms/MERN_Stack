@@ -1,14 +1,36 @@
 /**
- * App state, running on sample data for now.
- * Each action notes the API request (docs/API_REQUESTS.md) it turns into once the backend is ready.
+ * App state.
+ * - Connected to the backend: sign in (#2), register (#1), restoring a saved sign-in (#3).
+ * - Still sample data: courses, rounds, profile edits. Each of those actions notes the API request
+ *   (docs/API_REQUESTS.md) it turns into once the backend route is built.
  */
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 
+import { api, configureApi, setToken } from '@/api'
 import type { Club, Course, NewShot, ProfileUpdate, RegisterInput, Round, User } from '@/api'
-import { defaultPars, sampleCourses, sampleRounds, sampleUser } from '@/data/sample'
+import { defaultBag, defaultPars, sampleCourses, sampleRounds } from '@/data/sample'
+import { clearToken, loadToken, saveToken } from '@/lib/session'
+
+/** Live API by default. For a backend on your laptop set EXPO_PUBLIC_API_URL=http://<laptop-ip>:5000 */
+const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://mern.pinpointgolf.xyz'
+configureApi({ baseUrl: API_URL })
+
+/** The backend returns `id` (login, me) or `_id` (register), and no `bag` yet. */
+type ServerUser = Partial<User> & { _id?: string; login: string }
+const toUser = (u: ServerUser): User => ({
+  id: String(u.id ?? u._id ?? ''),
+  login: u.login,
+  firstName: u.firstName ?? '',
+  lastName: u.lastName ?? '',
+  email: u.email ?? '',
+  phone: u.phone ?? '',
+  bag: u.bag?.length ? u.bag : defaultBag,
+})
 
 type AppState = {
   user: User | null
+  /** false until a saved sign-in has been checked on launch */
+  ready: boolean
   courses: Course[]
   rounds: Round[]
   active: Round | null
@@ -16,8 +38,10 @@ type AppState = {
   notice: string
   notify: (message: string) => void
   clearNotice: () => void
-  signIn: (login: string) => void
-  register: (input: RegisterInput) => void
+  /** Throws ApiError with a message for people (e.g. "Invalid login or password"). */
+  signIn: (login: string, password: string, keep: boolean) => Promise<void>
+  /** Throws ApiError (e.g. 409 "Login already exists"). */
+  register: (input: RegisterInput) => Promise<void>
   signOut: () => void
   updateProfile: (changes: ProfileUpdate) => void
   startRound: (course: Course) => void
@@ -43,6 +67,7 @@ const totals = (r: Round): Round => {
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
+  const [ready, setReady] = useState(false)
   const [rounds, setRounds] = useState<Round[]>(sampleRounds)
   const [active, setActive] = useState<Round | null>(null)
   const [hole, setHole] = useState(0)
@@ -51,17 +76,60 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const notify = useCallback((m: string) => setNotice(m), [])
   const clearNotice = useCallback(() => setNotice(''), [])
 
-  // #2 api.login → later: save the token, then use the returned user.
-  const signIn = useCallback((login: string) => setUser({ ...sampleUser, login: login.trim() || sampleUser.login }), [])
-
-  // #1 api.register
-  const register = useCallback((input: RegisterInput) => {
-    setUser({ ...sampleUser, ...input, id: 'u-new', phone: '' })
-  }, [])
-
   const signOut = useCallback(() => {
+    setToken(null)
+    clearToken()
     setUser(null)
     setActive(null)
+  }, [])
+
+  // Any 401 from the server (expired or invalid token) signs the user out.
+  useEffect(() => {
+    configureApi({
+      onUnauthorized: () => {
+        signOut()
+        setNotice('Your session has expired. Please sign in again.')
+      },
+    })
+  }, [signOut])
+
+  // On launch: if "Keep me signed in" saved a token, check it with #3 api.me.
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      const saved = await loadToken()
+      if (saved) {
+        setToken(saved)
+        try {
+          const me = await api.me()
+          if (!cancelled) setUser(toUser(me as ServerUser))
+        } catch {
+          setToken(null)
+          clearToken()
+        }
+      }
+      if (!cancelled) setReady(true)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // #2 api.login
+  const signIn = useCallback(async (login: string, password: string, keep: boolean) => {
+    const res = await api.login(login, password)
+    setToken(res.token)
+    if (keep) await saveToken(res.token)
+    else await clearToken()
+    setUser(toUser(res.user as ServerUser))
+  }, [])
+
+  // #1 api.register (the server logs the new user straight in)
+  const register = useCallback(async (input: RegisterInput) => {
+    const res = await api.register(input)
+    setToken(res.token)
+    await saveToken(res.token)
+    setUser(toUser(res.user as ServerUser))
   }, [])
 
   // #4 api.updateProfile
@@ -165,6 +233,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppState>(
     () => ({
       user,
+      ready,
       courses: sampleCourses, // #5 api.nearbyCourses
       rounds, // #13 api.listRounds
       active,
@@ -184,7 +253,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       discardRound,
       deleteRound,
     }),
-    [user, rounds, active, hole, notice, notify, clearNotice, signIn, register, signOut, updateProfile, startRound, logShot, saveHole, finishRound, discardRound, deleteRound],
+    [user, ready, rounds, active, hole, notice, notify, clearNotice, signIn, register, signOut, updateProfile, startRound, logShot, saveHole, finishRound, discardRound, deleteRound],
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

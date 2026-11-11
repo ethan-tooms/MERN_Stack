@@ -76,7 +76,7 @@ export default function Stats() {
               {st.chart.map((r, i) => {
                 const last = i === st.chart.length - 1
                 return (
-                  <Pressable key={r._id} onPress={() => setTip(tip === i ? null : i)} style={{ flex: 1, height: '100%', alignItems: 'center', justifyContent: 'flex-end' }}>
+                  <Pressable accessibilityRole="button" key={r._id} onPress={() => setTip(tip === i ? null : i)} style={{ flex: 1, height: '100%', alignItems: 'center', justifyContent: 'flex-end' }}>
                     {tip === i && (
                       <View style={s.tip}>
                         <T weight="bold" style={{ color: colors.white, fontSize: 12 }}>
@@ -172,7 +172,7 @@ export default function Stats() {
             {st.rounds.slice(0, 3).map((r, i) => {
               const t = roundTotals(r)
               return (
-                <Pressable
+                <Pressable accessibilityRole="button"
                   key={r._id}
                   onPress={() => router.push({ pathname: '/round/[id]', params: { id: r._id } })}
                   style={[s.row, i > 0 && { borderTopWidth: 1, borderTopColor: colors.lineSoft }]}>
@@ -199,7 +199,7 @@ export default function Stats() {
 
       <Sheet visible={picker} title="Show stats for" onClose={() => setPicker(false)}>
         {ranges.map((r) => (
-          <Pressable
+          <Pressable accessibilityRole="button"
             key={r}
             onPress={() => {
               setRange(r)

@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { ApiError } from '@/api'
 import { Brand, Button, Field, T } from '@/components/ui'
 import { useApp } from '@/state/app-state'
 import { colors, shadow } from '@/theme'
@@ -18,13 +19,16 @@ export default function Register() {
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({})
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
 
   const set = (key: keyof Form) => (v: string) => {
     setForm((f) => ({ ...f, [key]: v }))
     setErrors((e) => ({ ...e, [key]: undefined }))
+    setError('')
   }
 
-  function submit() {
+  async function submit() {
+    if (busy) return
     const e: Partial<Record<keyof Form, string>> = {}
     if (!form.firstName.trim()) e.firstName = 'Required'
     if (!form.lastName.trim()) e.lastName = 'Required'
@@ -35,9 +39,10 @@ export default function Register() {
     setErrors(e)
     if (Object.keys(e).length) return
     setBusy(true)
-    setTimeout(() => {
-      setBusy(false)
-      register({
+    setError('')
+    try {
+      // #1 POST /api/auth/register — creates the user in MongoDB and signs them in
+      await register({
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
         login: form.username.trim(),
@@ -46,7 +51,12 @@ export default function Register() {
       })
       notify('Account created. Welcome to Pinpoint!')
       router.replace('/courses')
-    }, 700)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) setErrors({ username: 'That username is taken. Try another.' })
+      else setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -82,12 +92,18 @@ export default function Register() {
             <View style={[s.box, show && s.boxOn]}>{show && <Ionicons name="checkmark" size={16} color={colors.white} />}</View>
             <T style={{ fontSize: 16 }}>Show passwords</T>
           </Pressable>
+          {!!error && (
+            <View style={s.alert} accessibilityRole="alert">
+              <Ionicons name="alert-circle-outline" size={18} color={colors.error} />
+              <T style={{ color: colors.error, flex: 1 }}>{error}</T>
+            </View>
+          )}
           <Button title="Create account  →" onPress={submit} busy={busy} />
         </View>
 
         <View style={[s.footer, { paddingBottom: insets.bottom + 24 }]}>
           <T style={{ color: '#5c6963' }}>Already have an account? </T>
-          <Pressable onPress={() => router.back()}>
+          <Pressable accessibilityRole="button" onPress={() => router.back()}>
             <T weight="bold" style={{ color: colors.green }}>
               Sign in
             </T>
@@ -107,4 +123,5 @@ const s = StyleSheet.create({
   box: { width: 24, height: 24, borderRadius: 7, borderWidth: 1, borderColor: '#c9d1cb', alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: colors.green, borderColor: colors.green },
   footer: { flexDirection: 'row', justifyContent: 'center', marginTop: 27 },
+  alert: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, marginBottom: 14, borderRadius: 14, backgroundColor: '#fbecea' },
 })

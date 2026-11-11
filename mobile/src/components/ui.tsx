@@ -319,7 +319,7 @@ export function ScoreTable({
                 {n ? 'Back' : 'Front'}
               </T>
               {nine.map(({ i }) => (
-                <Pressable
+                <Pressable accessibilityRole="button"
                   key={i}
                   disabled={!onPick}
                   onPress={() => onPick?.(i)}

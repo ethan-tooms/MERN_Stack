@@ -9,23 +9,29 @@ import { View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 
 import { Toast } from '@/components/ui'
-import { AppStateProvider } from '@/state/app-state'
+import { AppStateProvider, useApp } from '@/state/app-state'
 import { colors } from '@/theme'
 
 SplashScreen.preventAutoHideAsync()
 
+/** Keep the splash screen up until a saved sign-in has been checked. */
+function HideSplashWhenReady() {
+  const { ready } = useApp()
+  useEffect(() => {
+    if (ready) SplashScreen.hideAsync()
+  }, [ready])
+  return null
+}
+
 export default function RootLayout() {
   const [loaded] = useFonts({ DMSans_400Regular, DMSans_500Medium, DMSans_700Bold, Manrope_800ExtraBold })
-
-  useEffect(() => {
-    if (loaded) SplashScreen.hideAsync()
-  }, [loaded])
 
   if (!loaded) return null
 
   return (
     <SafeAreaProvider>
       <AppStateProvider>
+        <HideSplashWhenReady />
         <View style={{ flex: 1, backgroundColor: colors.pale }}>
           <StatusBar style="dark" />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.pale } }}>

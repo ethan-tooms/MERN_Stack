@@ -104,7 +104,7 @@ export default function Courses() {
         <T weight="bold" style={s.listTitleText}>
           {searching ? `RESULTS FOR '${query.trim().toUpperCase()}'` : `${shown.length} COURSES NEARBY`}
         </T>
-        <Pressable onPress={() => setSort(sorts[(sorts.indexOf(sort) + 1) % sorts.length])} hitSlop={8}>
+        <Pressable accessibilityRole="button" onPress={() => setSort(sorts[(sorts.indexOf(sort) + 1) % sorts.length])} hitSlop={8}>
           <T weight="bold" style={{ color: colors.green, fontSize: 13 }}>
             Sort: {sort}
           </T>
