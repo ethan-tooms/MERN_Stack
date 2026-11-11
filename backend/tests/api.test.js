@@ -10,7 +10,9 @@ let app;
 
 beforeAll(async () => {
   // A throwaway MongoDB that lives in memory for the length of the test run
-  mongoServer = await MongoMemoryServer.create();
+  mongoServer = await MongoMemoryServer.create({
+    binary: { version: '7.0.14' }
+  });
   process.env.JWT_SECRET = 'test-secret';
   await mongoose.connect(mongoServer.getUri());
 
@@ -20,11 +22,13 @@ beforeAll(async () => {
   // Load the app AFTER the environment is set up.
   // server.js only connects and listens when run directly, so this just loads the routes.
   app = require('../server');
-});
+}, 120000);
 
 afterAll(async () => {
   await mongoose.disconnect();
-  await mongoServer.stop();
+  if (mongoServer) {
+    await mongoServer.stop();
+  }
 });
 
 afterEach(async () => {
