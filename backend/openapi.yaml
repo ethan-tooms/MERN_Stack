@@ -12,10 +12,10 @@ info:
     **Errors:** every error response is `{ "error": "message" }` with a real status code.
   version: 1.0.0
 servers:
+  - url: https://pinpointgolf.duckdns.org
+    description: Production
   - url: http://localhost:5000
     description: Local development
-  - url: https://mern.pinpointgolf.xyz
-    description: Production
 
 tags:
   - name: Health
@@ -48,8 +48,11 @@ paths:
       summary: Register a new user
       description: |
         Creates a user and returns a token, so the user is logged in right away.
-        The password is stored as a bcrypt hash. Every new user gets the role `user`;
-        a `role` sent in the body is ignored.
+        The password is stored as a bcrypt hash. Every new user gets the role `user`
+        (a `role` sent in the body is ignored) and the default bag of 13 clubs.
+
+        `email` and `phone` are optional. When sent, `email` must contain `@`, and
+        `phone` must have 10 digits in any format; it is saved as `(xxx) xxx-xxxx`.
       requestBody:
         required: true
         content:
@@ -71,15 +74,26 @@ paths:
                     type: string
                     example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
                   user:
-                    $ref: '#/components/schemas/User'
+                    $ref: '#/components/schemas/Profile'
         '400':
-          description: Login or password missing
+          description: A required field is missing, or the email or phone is invalid
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Login and password are required
+              examples:
+                missing:
+                  summary: login or password missing
+                  value:
+                    error: Login and password are required
+                email:
+                  summary: email without @
+                  value:
+                    error: Please enter a valid email. (e.g., janedoe@gmail.com)
+                phone:
+                  summary: phone is not 10 digits
+                  value:
+                    error: Please enter a 10-digit phone number.
         '409':
           description: Login already taken
           content:
@@ -117,7 +131,7 @@ paths:
                     type: string
                     example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
                   user:
-                    $ref: '#/components/schemas/LoginUser'
+                    $ref: '#/components/schemas/Profile'
         '400':
           description: Login or password missing
           content:
@@ -175,8 +189,15 @@ paths:
       summary: Update my profile
       description: |
         Partial update: send only the fields to change; the others stay as they are.
-        Only `firstName`, `lastName`, `email` and `phone` can be changed here.
+        Only `firstName`, `lastName`, `email`, `phone` and `bag` can be changed here.
         Anything else in the body (like `role`, `login` or `password`) is ignored.
+
+        Checks:
+        - `email` must contain `@`
+        - `phone` must have 10 digits in any format, saved as `(xxx) xxx-xxxx`; `""` removes it
+        - `bag` must be 1 to 14 different clubs from the list in the `Club` schema
+
+        If any check fails, nothing is saved.
       security:
         - bearerAuth: []
       requestBody:
@@ -199,7 +220,28 @@ paths:
                   user:
                     $ref: '#/components/schemas/Profile'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          description: A field is invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                bag:
+                  summary: bad bag
+                  value:
+                    error: Your bag needs 1 to 14 different clubs from the list.
+                email:
+                  summary: email without @
+                  value:
+                    error: Please enter a valid email. (e.g., janedoe@gmail.com)
+                phone:
+                  summary: phone is not 10 digits
+                  value:
+                    error: Please enter a 10-digit phone number.
+                type:
+                  summary: wrong type or invalid JSON
+                  value:
+                    error: Some of the information sent is invalid.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -216,21 +258,11 @@ paths:
   /api/courses:
     get:
       tags: [Courses]
-      summary: List courses
-      description: |
-        Every course, sorted A to Z by name. Add `search` to only get courses whose
-        name or address contains that text (case-insensitive), for example a city.
-      parameters:
-        - name: search
-          in: query
-          required: false
-          description: Text to look for in the course name or address
-          schema:
-            type: string
-            example: winter
+      summary: List all courses
+      description: Every course, sorted A to Z by name. To search, use `/api/courses/search`.
       responses:
         '200':
-          description: The courses (an empty array if none match)
+          description: The courses (an empty array if there are none)
           content:
             application/json:
               schema:
@@ -243,10 +275,10 @@ paths:
   /api/courses/nearby:
     get:
       tags: [Courses]
-      summary: Courses near a location
+      summary: The 10 nearest courses
       description: |
-        Courses within `maxDistance` meters of the point, closest first.
-        The app gets `lat` and `lng` from the device's location.
+        Up to 10 courses within `maxDistance` meters of the point, closest first,
+        each with `distanceMeters`. The app gets `lat` and `lng` from the device's location.
       parameters:
         - name: lat
           in: query
@@ -272,13 +304,13 @@ paths:
             example: 80000
       responses:
         '200':
-          description: The courses, closest first
+          description: Up to 10 courses, closest first
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Course'
+                  $ref: '#/components/schemas/CourseWithDistance'
         '400':
           description: lat or lng is missing, empty or not a number
           content:
@@ -294,6 +326,57 @@ paths:
                   summary: lat or lng not a number
                   value:
                     error: We couldn't read your location. Please try again.
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/courses/search:
+    get:
+      tags: [Courses]
+      summary: Search courses by name
+      description: |
+        Up to 10 courses whose name contains `q` (case-insensitive, part of a word works).
+        With `lat` and `lng`: only courses within about 100 km (60 miles), closest first,
+        each with `distanceMeters`. Without them (or if they aren't valid numbers): A to Z.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Part of the course name, at least 2 characters
+          schema:
+            type: string
+            minLength: 2
+            example: tw
+        - name: lat
+          in: query
+          required: false
+          description: Latitude, to sort by distance
+          schema:
+            type: number
+            example: 28.6024
+        - name: lng
+          in: query
+          required: false
+          description: Longitude, to sort by distance
+          schema:
+            type: number
+            example: -81.2001
+      responses:
+        '200':
+          description: Up to 10 matching courses (an empty array if none match)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CourseWithDistance'
+        '400':
+          description: q is missing or shorter than 2 characters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Type at least 2 letters to search.
         '500':
           $ref: '#/components/responses/ServerError'
 
@@ -395,6 +478,10 @@ components:
         email:
           type: string
           example: john@example.com
+        phone:
+          type: string
+          description: Optional. Any format with 10 digits; saved as (xxx) xxx-xxxx
+          example: '4075550100'
 
     LoginRequest:
       type: object
@@ -407,27 +494,6 @@ components:
           type: string
           format: password
           example: COP4331
-
-    User:
-      type: object
-      description: A user as returned by the API. The password is never included.
-      properties:
-        _id:
-          type: string
-          example: 6730f1c2a1b2c3d4e5f67890
-        firstName:
-          type: string
-        lastName:
-          type: string
-        login:
-          type: string
-        email:
-          type: string
-        phone:
-          type: string
-        role:
-          type: string
-          example: user
 
     Profile:
       type: object
@@ -450,7 +516,14 @@ components:
           example: cs@ucf.edu
         phone:
           type: string
-          example: 407-555-0100
+          description: Always (xxx) xxx-xxxx, or empty
+          example: (407) 555-0100
+        bag:
+          type: array
+          description: The user's clubs, in bag order
+          items:
+            $ref: '#/components/schemas/Club'
+          example: [Driver, 3W, 5W, 4H, 5i, 6i, 7i, 8i, 9i, PW, GW, SW, LW]
 
     ProfileUpdate:
       type: object
@@ -466,7 +539,21 @@ components:
           example: new@example.com
         phone:
           type: string
+          description: 10 digits in any format, or "" to remove it
           example: 407-555-0100
+        bag:
+          type: array
+          description: 1 to 14 different clubs
+          minItems: 1
+          maxItems: 14
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Club'
+          example: [Driver, 7i, PW, SW]
+
+    Club:
+      type: string
+      enum: [Driver, 3W, 5W, 7W, 3H, 4H, 5H, 3i, 4i, 5i, 6i, 7i, 8i, 9i, PW, GW, SW, LW]
 
     Hole:
       type: object
@@ -517,17 +604,13 @@ components:
           items:
             $ref: '#/components/schemas/Hole'
 
-    LoginUser:
-      type: object
-      properties:
-        id:
-          type: string
-          example: 6730f1c2a1b2c3d4e5f67890
-        login:
-          type: string
-        firstName:
-          type: string
-        lastName:
-          type: string
-        email:
-          type: string
+    CourseWithDistance:
+      description: A course plus its distance from the location sent
+      allOf:
+        - $ref: '#/components/schemas/Course'
+        - type: object
+          properties:
+            distanceMeters:
+              type: integer
+              description: Distance from the lat / lng sent, in whole meters. Only when a location was sent.
+              example: 6412
