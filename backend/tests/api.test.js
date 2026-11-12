@@ -407,6 +407,26 @@ describe('GET /api/courses/nearby', () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toBeDefined();
   });
+    test('each course has distanceMeters, a whole number, growing with distance', async () => {
+    await seedCourses();
+    const res = await request(app).get(`/api/courses/nearby?lat=${UCF.lat}&lng=${UCF.lng}`);
+    const d = res.body.map((c) => c.distanceMeters);
+    d.forEach((m) => expect(Number.isInteger(m)).toBe(true));
+    expect(d).toEqual([...d].sort((a, b) => a - b));
+    expect(d[0]).toBeGreaterThan(5000);   // Twin Rivers is ~6.4 km from UCF
+    expect(d[0]).toBeLessThan(8000);
+  });
+
+  test('returns at most 10 courses', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      courseName: `Course ${i}`,
+      address: `${i} Test St, Orlando, FL 32816`,
+      location: { type: 'Point', coordinates: [UCF.lng + i * 0.001, UCF.lat] }
+    }));
+    await Course.insertMany(many);
+    const res = await request(app).get(`/api/courses/nearby?lat=${UCF.lat}&lng=${UCF.lng}`);
+    expect(res.body.length).toBe(10);
+  });
 });
 
 describe('GET /api/courses/:id', () => {

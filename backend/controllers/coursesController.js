@@ -35,15 +35,18 @@ exports.listNearby = async (req, res) => {
                                 ' Please try again.'})
     }
 
-    const courses = await Course.find({
-        location: {
-            $near: {
-                $geometry: {type: 'Point', coordinates: [longitude, latitude]},
-                $maxDistance: maxDistance
-            }
-        }
-    })
-    res.status(200).json(courses)
+    const courses = await Course.aggregate([
+    {
+        $geoNear: {
+            near: { type: 'Point', coordinates: [longitude, latitude] },
+            distanceField: 'distanceMeters',   // the field it adds to each course
+            maxDistance: maxDistance,           // meters
+            spherical: true                     // real distance on the earth, in meters
+        }},
+        { $set: { distanceMeters: { $round: ['$distanceMeters', 0] } } },
+        { $limit: 10 }
+    ]);
+    return res.status(200).json(courses);
 }
 
 exports.getCourse = async (req, res) => {
