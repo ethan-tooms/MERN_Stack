@@ -39,9 +39,9 @@ const userSchema = new mongoose.Schema(
       default: '',
       trim: true
     },
-    handicap: {
-      type: Number,
-      default: 0
+    bag: {
+      type: [String],
+      default: ['Driver', '3W', '5W', '4H', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW']    
     },
     role: {
       type: String,

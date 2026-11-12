@@ -1,6 +1,8 @@
 const { User } = require('../models');
 const { createToken } = require('../middleware/auth');
 const { toUser } = require('../utils/toUser');
+const { isValidEmail, normalizePhone } = require('../utils/validate');
+
 
 exports.register = async (req, res) => {
     const { firstName, lastName, login, password, email } = req.body;
@@ -9,9 +11,22 @@ exports.register = async (req, res) => {
     }
     if(await User.findOne({ login: String(login) })){
         return res.status(409).json({ error: 'Login already exists'})
-    } 
+    }
+    // If email => check email
+    if (req.body.email !== undefined && !isValidEmail(req.body.email)){
+        return res.status(400).json({ error: 'Please enter a valid email. (e.g., janedoe@gmail.com)' });
+    }
+
+    // if phone => check phone
+    if (req.body.phone !== undefined && req.body.phone !== '') {
+        const phone = normalizePhone(req.body.phone);
+        if (!phone) {
+            return res.status(400).json({ error: 'Please enter a 10-digit phone number.' });
+        }
+        req.body.phone = phone;
+    }
     const user = await User.create({
-        firstName, lastName, login, password, email, role: 'user'
+        firstName, lastName, login, password, email, phone:  req.body.phone, role: 'user'
     });
     return res.status(201).json({ message: 'User successfully registered', 
                             token: createToken(user), user: toUser(user) });

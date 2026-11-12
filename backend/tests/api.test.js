@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { User, Course } from '../models';
+import { CLUBS, isValidEmail, normalizePhone, isValidBag } from '../utils/validate';
 
 let mongoServer;
 let app;
@@ -173,6 +174,36 @@ describe('POST /api/auth/register', () => {
     expect(res.status).toBe(409);
     expect(res.body.error).toBe('Login already exists');
   });
+    test('returns the user in the shared shape, with the default bag', async () => {
+    const res = await register();
+    expect(Object.keys(res.body.user).sort()).toEqual(
+      ['bag', 'email', 'firstName', 'id', 'lastName', 'login', 'phone'].sort()
+    );
+    expect(res.body.user.bag.length).toBe(13);
+  });
+
+  test('returns 400 for an email without @', async () => {
+    const res = await register({ email: 'nope' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeDefined();
+  });
+
+  test('saves a phone sent at registration as (xxx) xxx-xxxx', async () => {
+    const res = await register({ phone: '407.555.0100' });
+    expect(res.status).toBe(201);
+    expect(res.body.user.phone).toBe('(407) 555-0100');
+  });
+
+  test('returns 400 for a phone that is not 10 digits', async () => {
+    const res = await register({ phone: '12345' });
+    expect(res.status).toBe(400);
+  });
+
+  test('works without a phone', async () => {
+    const res = await register();
+    expect(res.status).toBe(201);
+    expect(res.body.user.phone).toBe('');
+  });
 });
 
 // --- Login ----------------------------------------------------------------
@@ -212,6 +243,23 @@ describe('POST /api/auth/login', () => {
     await register();
     const res = await login({ login: { $ne: null }, password: 'secret123' });
     expect(res.status).toBe(401);
+  });
+  
+  test('returns the same user shape as register, with bag and phone', async () => {
+    await register({ phone: '4075550100' });
+    const res = await login({ login: 'tester', password: 'secret123' });
+    expect(res.body.user.id).toBeDefined();
+    expect(res.body.user.phone).toBe('(407) 555-0100');
+    expect(res.body.user.bag.length).toBe(13);
+    expect(res.body.user.role).toBeUndefined();
+  });
+  test('returns the same user shape as register, with bag and phone', async () => {
+    await register({ phone: '4075550100' });
+    const res = await login({ login: 'tester', password: 'secret123' });
+    expect(res.body.user.id).toBeDefined();
+    expect(res.body.user.phone).toBe('(407) 555-0100');
+    expect(res.body.user.bag.length).toBe(13);
+    expect(res.body.user.role).toBeUndefined();
   });
 });
 
@@ -482,5 +530,62 @@ describe('GET /api/auth/me', () => {
     await User.deleteMany({});
     const res = await request(app).get('/api/auth/me').set(auth(token));
     expect(res.status).toBe(404);
+  });
+    test('accepts a valid bag and returns it', async () => {
+    const token = await registerAndGetToken();
+    const res = await request(app).patch('/api/users/me').set(auth(token))
+      .send({ bag: ['Driver', '7i', 'PW'] });
+    expect(res.status).toBe(200);
+    expect(res.body.user.bag).toEqual(['Driver', '7i', 'PW']);
+  });
+
+  test('saves the bag in the database', async () => {
+    const token = await registerAndGetToken();
+    await request(app).patch('/api/users/me').set(auth(token)).send({ bag: ['Driver', 'SW'] });
+    const stored = await User.findOne({ login: 'tester' });
+    expect([...stored.bag]).toEqual(['Driver', 'SW']);
+  });
+
+  test('rejects an unknown club, duplicates, an empty bag, more than 14, or a non-array', async () => {
+    const token = await registerAndGetToken();
+    for (const bag of [['Banana'], ['7i', '7i'], [], CLUBS, 'Driver']) {
+      const res = await request(app).patch('/api/users/me').set(auth(token)).send({ bag });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  test('rejects an email without @', async () => {
+    const token = await registerAndGetToken();
+    const res = await request(app).patch('/api/users/me').set(auth(token)).send({ email: 'nope' });
+    expect(res.status).toBe(400);
+  });
+
+  test('saves any phone format as (xxx) xxx-xxxx', async () => {
+    const token = await registerAndGetToken();
+    const res = await request(app).patch('/api/users/me').set(auth(token)).send({ phone: '407-555-0100' });
+    expect(res.status).toBe(200);
+    expect(res.body.user.phone).toBe('(407) 555-0100');
+  });
+
+  test('rejects a phone that is not 10 digits', async () => {
+    const token = await registerAndGetToken();
+    const res = await request(app).patch('/api/users/me').set(auth(token)).send({ phone: '12345' });
+    expect(res.status).toBe(400);
+  });
+
+  test('an empty phone clears it', async () => {
+    const token = await registerAndGetToken();
+    await request(app).patch('/api/users/me').set(auth(token)).send({ phone: '4075550100' });
+    const res = await request(app).patch('/api/users/me').set(auth(token)).send({ phone: '' });
+    expect(res.status).toBe(200);
+    expect(res.body.user.phone).toBe('');
+  });
+
+  test('a rejected request changes nothing', async () => {
+    const token = await registerAndGetToken();
+    await request(app).patch('/api/users/me').set(auth(token))
+      .send({ firstName: 'Changed', email: 'nope' });
+    const stored = await User.findOne({ login: 'tester' });
+    expect(stored.firstName).toBe('Test');
   });
 });
