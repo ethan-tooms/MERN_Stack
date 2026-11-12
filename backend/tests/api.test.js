@@ -331,41 +331,26 @@ describe('GET /api/courses', () => {
     expect(res.body).toEqual([]);
   });
 
-  test('?search= matches the course name, ignoring case', async () => {
+  test('includes the holes', async () => {
     await seedCourses();
-    const res = await request(app).get('/api/courses?search=WINTER');
-    expect(res.body.map((c) => c.courseName)).toEqual(['Winter Park Golf Course']);
-  });
-
-  test('?search= matches the city in the address', async () => {
-    await seedCourses();
-    const res = await request(app).get('/api/courses?search=oviedo');
-    expect(res.body.map((c) => c.courseName)).toEqual(['Twin Rivers Golf Club']);
-  });
-
-  test('?search= with no match returns an empty array', async () => {
-    await seedCourses();
-    const res = await request(app).get('/api/courses?search=zzz');
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual([]);
-  });
-
-  test('?search= with regex characters does not crash', async () => {
-    await seedCourses();
-    const res = await request(app).get('/api/courses?search=' + encodeURIComponent('(*'));
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual([]);
+    const res = await request(app).get('/api/courses');
+    expect(res.body[0].holes.length).toBe(1);
   });
 });
 
 describe('GET /api/courses/nearby', () => {
+  test('is public: works without a token', async () => {
+    await seedCourses();
+    const res = await request(app).get(`/api/courses/nearby?lat=${UCF.lat}&lng=${UCF.lng}`);
+    expect(res.status).toBe(200);
+  });
+
   test('returns courses closest first', async () => {
     await seedCourses();
     const res = await request(app).get(
       `/api/courses/nearby?lat=${UCF.lat}&lng=${UCF.lng}&maxDistance=80000`
     );
-    expect(res.status).toBe(200);
-    // Twin Rivers (Oviedo) is closest to UCF, then Stoneybrook, then Winter Park
+    // Twin Rivers (~6 km), Stoneybrook (~10 km), Winter Park (~15 km)
     expect(res.body.map((c) => c.courseName)).toEqual([
       'Twin Rivers Golf Club',
       'Stoneybrook East Golf Club',
@@ -373,15 +358,34 @@ describe('GET /api/courses/nearby', () => {
     ]);
   });
 
+  test('each course has distanceMeters, a whole number, growing with distance', async () => {
+    await seedCourses();
+    const res = await request(app).get(`/api/courses/nearby?lat=${UCF.lat}&lng=${UCF.lng}`);
+    const d = res.body.map((c) => c.distanceMeters);
+    d.forEach((m) => expect(Number.isInteger(m)).toBe(true));
+    expect(d).toEqual([...d].sort((a, b) => a - b));
+    expect(d[0]).toBeGreaterThan(5000);
+    expect(d[0]).toBeLessThan(8000);
+  });
+
+  test('returns at most 10 courses', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      courseName: `Course ${i}`,
+      address: `${i} Test St, Orlando, FL 32816`,
+      location: { type: 'Point', coordinates: [UCF.lng + i * 0.001, UCF.lat] }
+    }));
+    await Course.insertMany(many);
+    const res = await request(app).get(`/api/courses/nearby?lat=${UCF.lat}&lng=${UCF.lng}`);
+    expect(res.body.length).toBe(10);
+    expect(res.body[0].courseName).toBe('Course 0');
+  });
+
   test('maxDistance leaves out courses that are too far', async () => {
     await seedCourses();
-    // 10 km: Twin Rivers (~7 km) is in, Winter Park (~15 km) is out
     const res = await request(app).get(
-      `/api/courses/nearby?lat=${UCF.lat}&lng=${UCF.lng}&maxDistance=10000`
+      `/api/courses/nearby?lat=${UCF.lat}&lng=${UCF.lng}&maxDistance=8000`
     );
-    const names = res.body.map((c) => c.courseName);
-    expect(names).toContain('Twin Rivers Golf Club');
-    expect(names).not.toContain('Winter Park Golf Course');
+    expect(res.body.map((c) => c.courseName)).toEqual(['Twin Rivers Golf Club']);
   });
 
   test('works without maxDistance (uses the default)', async () => {
@@ -389,6 +393,14 @@ describe('GET /api/courses/nearby', () => {
     const res = await request(app).get(`/api/courses/nearby?lat=${UCF.lat}&lng=${UCF.lng}`);
     expect(res.status).toBe(200);
     expect(res.body.length).toBe(3);
+  });
+
+  test('returns [] when no course is in range', async () => {
+    await seedCourses();
+    // Paris: far from every Orlando course
+    const res = await request(app).get('/api/courses/nearby?lat=48.8566&lng=2.3522');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([]);
   });
 
   test('returns 400 when lat or lng is missing', async () => {
@@ -407,30 +419,109 @@ describe('GET /api/courses/nearby', () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toBeDefined();
   });
-    test('each course has distanceMeters, a whole number, growing with distance', async () => {
+});
+
+describe('GET /api/courses/search', () => {
+  test('is public: works without a token', async () => {
     await seedCourses();
-    const res = await request(app).get(`/api/courses/nearby?lat=${UCF.lat}&lng=${UCF.lng}`);
-    const d = res.body.map((c) => c.distanceMeters);
-    d.forEach((m) => expect(Number.isInteger(m)).toBe(true));
-    expect(d).toEqual([...d].sort((a, b) => a - b));
-    expect(d[0]).toBeGreaterThan(5000);   // Twin Rivers is ~6.4 km from UCF
-    expect(d[0]).toBeLessThan(8000);
+    const res = await request(app).get('/api/courses/search?q=twin');
+    expect(res.status).toBe(200);
+  });
+
+  test('matches part of a course name, ignoring case', async () => {
+    await seedCourses();
+    const res = await request(app).get('/api/courses/search?q=TWIN');
+    expect(res.body.map((c) => c.courseName)).toEqual(['Twin Rivers Golf Club']);
+  });
+
+  test('matches only the name, not the address', async () => {
+    await seedCourses();
+    // "Oviedo" is only in Twin Rivers' address
+    const res = await request(app).get('/api/courses/search?q=oviedo');
+    expect(res.body).toEqual([]);
+  });
+
+  test('without a location: A to Z, with no distance', async () => {
+    await seedCourses();
+    const res = await request(app).get('/api/courses/search?q=golf');
+    expect(res.body.map((c) => c.courseName)).toEqual([
+      'Stoneybrook East Golf Club',
+      'Twin Rivers Golf Club',
+      'Winter Park Golf Course'
+    ]);
+    expect(res.body[0].distanceMeters).toBeUndefined();
+  });
+
+  test('with a location: closest first, with distanceMeters', async () => {
+    await seedCourses();
+    const res = await request(app).get(
+      `/api/courses/search?q=golf&lat=${UCF.lat}&lng=${UCF.lng}`
+    );
+    expect(res.body.map((c) => c.courseName)).toEqual([
+      'Twin Rivers Golf Club',
+      'Stoneybrook East Golf Club',
+      'Winter Park Golf Course'
+    ]);
+    expect(Number.isInteger(res.body[0].distanceMeters)).toBe(true);
+  });
+
+  test('with a location: leaves out courses over ~100 km away', async () => {
+    await seedCourses();
+    // Tampa: about 130 km from the Orlando courses
+    const res = await request(app).get('/api/courses/search?q=golf&lat=27.9506&lng=-82.4572');
+    expect(res.body).toEqual([]);
+  });
+
+  test('a bad location falls back to A to Z instead of an error', async () => {
+    await seedCourses();
+    const res = await request(app).get('/api/courses/search?q=golf&lat=abc&lng=-81.2');
+    expect(res.status).toBe(200);
+    expect(res.body[0].courseName).toBe('Stoneybrook East Golf Club');
   });
 
   test('returns at most 10 courses', async () => {
     const many = Array.from({ length: 12 }, (_, i) => ({
-      courseName: `Course ${i}`,
+      courseName: `Golf ${String(i).padStart(2, '0')}`,
       address: `${i} Test St, Orlando, FL 32816`,
       location: { type: 'Point', coordinates: [UCF.lng + i * 0.001, UCF.lat] }
     }));
     await Course.insertMany(many);
-    const res = await request(app).get(`/api/courses/nearby?lat=${UCF.lat}&lng=${UCF.lng}`);
+    const res = await request(app).get('/api/courses/search?q=golf');
     expect(res.body.length).toBe(10);
+  });
+
+  test('returns [] when nothing matches', async () => {
+    await seedCourses();
+    const res = await request(app).get('/api/courses/search?q=zzz');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([]);
+  });
+
+  test('returns 400 when q is missing or shorter than 2 characters', async () => {
+    for (const url of ['/api/courses/search', '/api/courses/search?q=', '/api/courses/search?q=a']) {
+      const res = await request(app).get(url);
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBeDefined();
+    }
+  });
+
+  test('regex characters do not crash', async () => {
+    await seedCourses();
+    const res = await request(app).get('/api/courses/search?q=' + encodeURIComponent('(*'));
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([]);
+  });
+
+  test('is not caught by /:id', async () => {
+    // if /search were below /:id, "search" would be read as an id → 400 "Course not found."
+    await seedCourses();
+    const res = await request(app).get('/api/courses/search?q=tw');
+    expect(res.status).toBe(200);
   });
 });
 
 describe('GET /api/courses/:id', () => {
-  test('returns one course with its holes', async () => {
+  test('is public and returns one course with its holes', async () => {
     const [course] = await seedCourses();
     const res = await request(app).get(`/api/courses/${course._id}`);
     expect(res.status).toBe(200);
@@ -447,6 +538,7 @@ describe('GET /api/courses/:id', () => {
   test('returns 400 for an id that is not a valid ObjectId', async () => {
     const res = await request(app).get('/api/courses/abc');
     expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Course not found.');
   });
 });
 

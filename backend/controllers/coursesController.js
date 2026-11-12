@@ -1,21 +1,10 @@
 const mongoose = require('mongoose');
 const { Course } = require('../models');
+const { parseLocation, nearPipeline,  } = require('../utils/geo');
+
 
 exports.list = async (req, res) => {
-    let filter = {};   // empty = all courses
-
-    if (req.query.search) {
-    // escape special characters
-    const safe = req.query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    filter = {
-        $or: [
-            { courseName: { $regex: safe, $options: 'i' } },
-            { address:    { $regex: safe, $options: 'i' } }
-        ]
-    };
-    }
-
-    const courses = await Course.find(filter).sort({ courseName: 1 }); // 1 -> A-Z
+    const courses = await Course.find().sort({ courseName: 1 }); // 1 -> A-Z
     return res.status(200).json(courses);
 }
 
@@ -25,27 +14,28 @@ exports.listNearby = async (req, res) => {
                     error: 'Your location is needed to find nearby courses.' +
                             ' Allow location access or browse all courses.'})
     }
-    const latitude = Number(req.query.lat);
-    const longitude = Number(req.query.lng);
+    const loc = parseLocation(req.query);
+    if (!loc) {
+        return res.status(400).json({ error: 'We couldn\'t read your location.' + 
+                                                ' Please try again.' });
+    }
     const maxDistance = Number(req.query.maxDistance) || 80000; // ~50 miles
+    const courses = await Course.aggregate(nearPipeline({ ...loc, maxDistance }));
+    return res.status(200).json(courses);
+}
+exports.search = async (req, res) => {
+    const q = req.query.q;
 
-    if(!Number.isFinite(latitude) || !Number.isFinite(longitude)){
-        return res.status(400).json({
-                        error: 'We couldn\'t read your location.' +
-                                ' Please try again.'})
+    if (!q || q.length < 2) {
+        return res.status(400).json({ error: 'Type at least 2 letters to search.' });
     }
 
-    const courses = await Course.aggregate([
-    {
-        $geoNear: {
-            near: { type: 'Point', coordinates: [longitude, latitude] },
-            distanceField: 'distanceMeters',   // the field it adds to each course
-            maxDistance: maxDistance,           // meters
-            spherical: true                     // real distance on the earth, in meters
-        }},
-        { $set: { distanceMeters: { $round: ['$distanceMeters', 0] } } },
-        { $limit: 10 }
-    ]);
+    const safe = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const filter = { courseName: { $regex: safe, $options: 'i' } };
+    const loc = parseLocation(req.query);
+    const courses = loc
+        ? await Course.aggregate(nearPipeline({ ...loc, maxDistance: 100000, filter }))
+        : await Course.find(filter).sort({ courseName: 1 }).limit(10);
     return res.status(200).json(courses);
 }
 
