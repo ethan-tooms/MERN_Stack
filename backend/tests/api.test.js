@@ -130,7 +130,6 @@ describe('POST /api/auth/register', () => {
     expect(res.body.message).toBe('User successfully registered');
     expect(res.body.token).toBeTypeOf('string');
     expect(res.body.user.login).toBe('tester');
-    expect(res.body.user.role).toBe('user');
   });
 
   test('never returns the password', async () => {
@@ -141,7 +140,7 @@ describe('POST /api/auth/register', () => {
   test('the token belongs to the new user', async () => {
     const res = await register();
     const payload = jwt.verify(res.body.token, 'test-secret');
-    expect(payload.sub).toBe(res.body.user._id);
+    expect(payload.sub).toBe(res.body.user.id);
   });
 
   test('stores a bcrypt hash, never the plain-text password', async () => {

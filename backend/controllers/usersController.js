@@ -1,4 +1,5 @@
 const { User } = require('../models');
+const { toUser } = require('../utils/toUser');
 
 exports.updateMe = async (req, res) => {
     const allowed = ['firstName', 'lastName', 'email', 'phone'];
@@ -14,15 +15,6 @@ exports.updateMe = async (req, res) => {
     
     if (!user) return res.status(404).json({ error: 'User not found.' });
 
-    return res.status(200).json({
-    message: 'Profile updated.',
-    user: {
-        id: user._id,
-        login: user.login,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        email: user.email,
-        phone: user.phone
-    }
-    });
+    return res.status(200).json({ message: 'Profile updated.', 
+                                user: toUser(user)});
 }

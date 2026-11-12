@@ -1,5 +1,6 @@
 const { User } = require('../models');
 const { createToken } = require('../middleware/auth');
+const { toUser } = require('../utils/toUser');
 
 exports.register = async (req, res) => {
     const { firstName, lastName, login, password, email } = req.body;
@@ -12,11 +13,9 @@ exports.register = async (req, res) => {
     const user = await User.create({
         firstName, lastName, login, password, email, role: 'user'
     });
-    return res.status(201).json({
-        message: 'User successfully registered',
-        token: createToken(user),
-        user
-    });
+    return res.status(201).json({ message: 'User successfully registered', 
+                            token: createToken(user), user: toUser(user) });
+
 }
 
 exports.login = async (req, res) => {
@@ -32,17 +31,8 @@ exports.login = async (req, res) => {
     if(!correctPassword){
         return res.status(401).json({ error: 'Invalid login or password'})
     } 
-    return res.status(200).json({
-        message: 'User logged in', token: createToken(user),
-        user: {
-          id: user._id,
-          login: user.login,
-          firstName: user.firstName,
-          lastName: user.lastName,
-          email: user.email,
-          phone: user.phone
-        }
-    });
+    return res.status(200).json({ message: 'User logged in', 
+                                token: createToken(user), user: toUser(user) });
 }
 
 exports.me = async (req, res) => {
@@ -50,14 +40,5 @@ exports.me = async (req, res) => {
   if(!user){
       return res.status(404).json({ error: 'User not found.'})
   }
-  return res.status(200).json({
-    user: {
-      id: user._id,
-      login: user.login,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      email: user.email,
-      phone: user.phone
-    }
-  });
+  return res.status(200).json({ user: toUser(user)});
 }
