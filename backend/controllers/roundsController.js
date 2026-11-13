@@ -58,6 +58,9 @@ const NO_HOLE_SCORED = 'Score at least one hole before ending the round.';
 
 // ---------------------------- Handlers --------------------------------------
 
+// GET /api/rounds?status=completed
+// 200 Round[] for the user, newest first, including score[] with
+// strokes, putts, par and shots.
 exports.listRounds = async (req, res) => {
 
     const filter = { userId: req.user.id };
@@ -80,6 +83,11 @@ exports.listRounds = async (req, res) => {
 
 };
 
+// POST /api/rounds  { courseId }
+// 201 new Round: status 'in-progress', startedAt now, courseName + totalPar copied from the course, 
+// score[] = one entry per course hole { holeNumber, par, strokes: null, putts: null, shots: [] }.
+// 400 bad courseId, 404 'Course not found.'
+// Also accept the web app's body (a finished round with score[]): save it as given + totals.
 exports.startRound = async (req, res) => {
 
     const body = req.body ?? {};
