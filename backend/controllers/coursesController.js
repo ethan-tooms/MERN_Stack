@@ -6,6 +6,7 @@
 const mongoose = require('mongoose');
 const { Course } = require('../models');
 const { parseLocation, nearPipeline,  } = require('../utils/geo');
+const { searchPhoton } = require('../utils/osm');
 
 
 // GET /api/courses
@@ -39,6 +40,20 @@ exports.listNearby = async (req, res) => {
     return res.status(200).json(courses);
 }
 
+// Saves courses found on OpenStreetMap. One per osm type + id:
+// a course already saved is left as it is ($setOnInsert only writes when it's new),
+// so holes loaded later are never overwritten.
+const cacheCourses = async (courses) => {
+    if (courses.length === 0) return;
+        await Course.bulkWrite(courses.map((c) => ({
+        updateOne: {
+            filter: { 'osm.type': c.osm.type, 'osm.id': c.osm.id },
+            update: { $setOnInsert: c },
+            upsert: true
+        }
+    })));
+};
+
 // GET /api/courses/search?q=&lat=&lng=
 // Used by both apps. Matches part of the course name, ignoring case.
 // With lat/lng: courses within ~100 km, closest first, with distanceMeters.
@@ -51,16 +66,28 @@ exports.search = async (req, res) => {
         return res.status(400).json({ error: 'Type at least 2 letters to search.' });
     }
 
-    // Escape regex characters so input like "(" or "*" is searched as text and can't crash the query
     const safe = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const filter = { courseName: { $regex: safe, $options: 'i' } }; // 'i' = ignore case
-    // Location is optional here: a bad lat/lng just falls back to A to Z, no error
+    const filter = { courseName: { $regex: safe, $options: 'i' } };
     const loc = parseLocation(req.query);
-    const courses = loc
-        ? await Course.aggregate(nearPipeline({ ...loc, maxDistance: 100000, filter }))
-        : await Course.find(filter).sort({ courseName: 1 }).limit(10);
+
+   // The database search, as a function so it can run again after saving Photon's results
+    const findCourses = () => loc
+        ? Course.aggregate(nearPipeline({ ...loc, maxDistance: 100000, filter }))
+        : Course.find(filter).sort({ courseName: 1 }).limit(10);
+
+    let courses = await findCourses();
+
+    // Not enough in our database: ask OpenStreetMap, save what it finds, search again
+    if (courses.length < 10) {
+        const found = await searchPhoton(q, loc);
+        if (found.length > 0) {
+            await cacheCourses(found);
+            courses = await findCourses();
+        }
+    }
+
     return res.status(200).json(courses);
-}
+};
 
 // GET /api/courses/:id
 // 200 the course with its holes · 400 not a valid id · 404 no course with that id
