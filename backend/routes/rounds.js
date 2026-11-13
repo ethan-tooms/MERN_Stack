@@ -7,5 +7,12 @@ const { requireAuth } = require('../middleware/auth');
 
 router.use(requireAuth);
 
+router.get('/', rounds.listRounds);
+router.post('/', rounds.startRound);
+router.get('/:id', rounds.getRound);
+router.patch('/:id', rounds.finishRound);
+router.delete('/:id', rounds.deleteRound);
+router.put('/:id/holes/:holeNumber', rounds.saveHole);
+router.post('/:id/holes/:holeNumber/shots', rounds.logShot);
 
 module.exports = router

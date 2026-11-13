@@ -701,3 +701,371 @@ describe('GET /api/auth/me', () => {
     expect(stored.firstName).toBe('Test');
   });
 });
+
+// --- Rounds ---------------------------------------------------------------
+ 
+// A 3-hole course (par 4 + 3 + 5 = 12) so totals are easy to check by hand
+const roundCourse = {
+  courseName: 'Test Links',
+  address: '1 Fairway Dr, Orlando, FL 32801',
+  location: { type: 'Point', coordinates: [-81.38, 28.54] },
+  numberOfHoles: 3,
+  par: 12,
+  holes: [
+    { number: 1, par: 4, yards: 380 },
+    { number: 2, par: 3, yards: 160 },
+    { number: 3, par: 5, yards: 520 }
+  ]
+};
+ 
+// Registers the default user, creates the course and starts a round on it
+const startRound = async () => {
+  const token = await registerAndGetToken();
+  const course = await Course.create(roundCourse);
+  const res = await request(app).post('/api/rounds').set(auth(token)).send({ courseId: String(course._id) });
+  return { token, course, round: res.body, res };
+};
+ 
+const holeUrl = (round, n) => `/api/rounds/${round._id}/holes/${n}`;
+ 
+describe('POST /api/rounds (start a round)', () => {
+  test('creates an in-progress round with one empty entry per course hole', async () => {
+    const { round, res, course } = await startRound();
+ 
+    expect(res.status).toBe(201);
+    expect(round.status).toBe('in-progress');
+    expect(round.courseId).toBe(String(course._id));
+    expect(round.courseName).toBe('Test Links');
+    expect(round.totalPar).toBe(12);
+    expect(round.totalStrokes).toBe(0);
+    expect(round.holesPlayed).toBe(0);
+    expect(round.finishedAt).toBeNull();
+    expect(round.startedAt).toBeDefined();
+    expect(round.score).toHaveLength(3);
+    expect(round.score[1]).toEqual({ holeNumber: 2, par: 3, strokes: null, putts: null, shots: [] });
+  });
+ 
+  test('takes the user from the token, not the body', async () => {
+    const token = await registerAndGetToken();
+    const myId = jwt.verify(token, 'test-secret').sub;
+    const course = await Course.create(roundCourse);
+    const res = await request(app)
+      .post('/api/rounds')
+      .set(auth(token))
+      .send({ courseId: String(course._id), userId: new mongoose.Types.ObjectId().toString() });
+    expect(res.body.userId).toBe(myId);
+  });
+ 
+  test('returns 401 without a token', async () => {
+    const res = await request(app).post('/api/rounds').send({});
+    expect(res.status).toBe(401);
+  });
+ 
+  test('returns 400 for a missing or malformed courseId', async () => {
+    const token = await registerAndGetToken();
+    expect((await request(app).post('/api/rounds').set(auth(token)).send({})).status).toBe(400);
+    expect((await request(app).post('/api/rounds').set(auth(token)).send({ courseId: 'nope' })).status).toBe(400);
+  });
+ 
+  test('returns 404 "Course not found." for an unknown course', async () => {
+    const token = await registerAndGetToken();
+    const res = await request(app)
+      .post('/api/rounds')
+      .set(auth(token))
+      .send({ courseId: new mongoose.Types.ObjectId().toString() });
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe('Course not found.');
+  });
+ 
+  test('accepts the web app body: a finished round saved as given, with totals', async () => {
+    const token = await registerAndGetToken();
+    const course = await Course.create(roundCourse);
+    const res = await request(app)
+      .post('/api/rounds')
+      .set(auth(token))
+      .send({
+        courseId: String(course._id),
+        courseName: 'Ignored name',
+        date: '2026-11-01T15:00:00.000Z',
+        status: 'completed',
+        score: [
+          { holeNumber: 1, par: 4, strokes: 5, putts: 2 },
+          { holeNumber: 2, par: 3, strokes: 3, putts: 1 },
+          { holeNumber: 3, par: 5, strokes: 6, putts: 2 }
+        ]
+      });
+ 
+    expect(res.status).toBe(201);
+    expect(res.body.status).toBe('completed');
+    expect(res.body.courseName).toBe('Test Links');
+    expect(res.body.totalStrokes).toBe(14);
+    expect(res.body.totalPutts).toBe(5);
+    expect(res.body.totalPar).toBe(12);
+    expect(res.body.holesPlayed).toBe(3);
+    expect(res.body.startedAt).toBe('2026-11-01T15:00:00.000Z');
+    expect(res.body.finishedAt).toBe('2026-11-01T15:00:00.000Z');
+  });
+ 
+  test('rejects a web app body with impossible strokes / putts', async () => {
+    const token = await registerAndGetToken();
+    const course = await Course.create(roundCourse);
+    const res = await request(app)
+      .post('/api/rounds')
+      .set(auth(token))
+      .send({ courseId: String(course._id), score: [{ holeNumber: 1, par: 4, strokes: 3, putts: 9 }] });
+    expect(res.status).toBe(400);
+  });
+});
+ 
+describe('PUT /api/rounds/:id/holes/:holeNumber (save a hole)', () => {
+  test('saves strokes and putts and recalculates the totals', async () => {
+    const { token, round } = await startRound();
+ 
+    await request(app).put(holeUrl(round, 1)).set(auth(token)).send({ strokes: 5, putts: 2 });
+    const res = await request(app).put(holeUrl(round, 3)).set(auth(token)).send({ strokes: 6, putts: 1 });
+ 
+    expect(res.status).toBe(200);
+    expect(res.body.totalStrokes).toBe(11);
+    expect(res.body.totalPutts).toBe(3);
+    expect(res.body.holesPlayed).toBe(2);
+    expect(res.body.totalPar).toBe(12); // par of the whole course, not just played holes
+    expect(res.body.score[0]).toMatchObject({ holeNumber: 1, strokes: 5, putts: 2 });
+    expect(res.body.score[1]).toMatchObject({ holeNumber: 2, strokes: null, putts: null });
+  });
+ 
+  test('saving a hole again replaces its score instead of adding to it', async () => {
+    const { token, round } = await startRound();
+    await request(app).put(holeUrl(round, 1)).set(auth(token)).send({ strokes: 5, putts: 2 });
+    const res = await request(app).put(holeUrl(round, 1)).set(auth(token)).send({ strokes: 4, putts: 1 });
+    expect(res.body.totalStrokes).toBe(4);
+    expect(res.body.holesPlayed).toBe(1);
+  });
+ 
+  test.each([
+    ['strokes of 0', { strokes: 0, putts: 0 }],
+    ['strokes above 15', { strokes: 16, putts: 2 }],
+    ['non-integer strokes', { strokes: 4.5, putts: 1 }],
+    ['strokes as a string', { strokes: '4', putts: 1 }],
+    ['negative putts', { strokes: 4, putts: -1 }],
+    ['more putts than strokes', { strokes: 3, putts: 4 }],
+    ['missing putts', { strokes: 4 }]
+  ])('returns 400 for %s', async (_name, body) => {
+    const { token, round } = await startRound();
+    const res = await request(app).put(holeUrl(round, 1)).set(auth(token)).send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeDefined();
+  });
+ 
+  test('returns 400 for a hole that is not on the course', async () => {
+    const { token, round } = await startRound();
+    const res = await request(app).put(holeUrl(round, 4)).set(auth(token)).send({ strokes: 4, putts: 2 });
+    expect(res.status).toBe(400);
+  });
+});
+ 
+describe('POST /api/rounds/:id/holes/:holeNumber/shots (log a shot)', () => {
+  const shotUrl = (round, n) => `${holeUrl(round, n)}/shots`;
+  const location = { lat: 28.5862, lng: -81.3871, accuracy: 7 };
+ 
+  test('logs a shot and returns it with a shotNumber', async () => {
+    const { token, round } = await startRound();
+    const res = await request(app)
+      .post(shotUrl(round, 1))
+      .set(auth(token))
+      .send({ club: 'Driver', result: 'Draw', location });
+ 
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ shotNumber: 1, club: 'Driver', result: 'Draw', location, videoUrl: null });
+    expect(res.body._id).toBeDefined();
+    expect(res.body.loggedAt).toBeDefined();
+  });
+ 
+  test('numbers shots 1, 2, 3... per hole', async () => {
+    const { token, round } = await startRound();
+    const log = (n, club) => request(app).post(shotUrl(round, n)).set(auth(token)).send({ club, result: 'Pure' });
+ 
+    expect((await log(1, 'Driver')).body.shotNumber).toBe(1);
+    expect((await log(1, '7i')).body.shotNumber).toBe(2);
+    expect((await log(2, '8i')).body.shotNumber).toBe(1); // a different hole starts again at 1
+ 
+    const saved = (await request(app).get(`/api/rounds/${round._id}`).set(auth(token))).body;
+    expect(saved.score[0].shots.map((s) => s.club)).toEqual(['Driver', '7i']);
+  });
+ 
+  test('location is optional', async () => {
+    const { token, round } = await startRound();
+    const res = await request(app).post(shotUrl(round, 1)).set(auth(token)).send({ club: 'PW', result: 'Fat' });
+    expect(res.status).toBe(201);
+    expect(res.body.location).toBeNull();
+  });
+ 
+  test.each([
+    ['a missing club', { result: 'Pure' }],
+    ['an unknown club', { club: 'Spoon', result: 'Pure' }],
+    ['a missing result', { club: 'Driver' }],
+    ['an unknown result', { club: 'Driver', result: 'Banana' }],
+    ['a latitude out of range', { club: 'Driver', result: 'Pure', location: { lat: 123, lng: 0, accuracy: 5 } }],
+    ['a location with no lng', { club: 'Driver', result: 'Pure', location: { lat: 28, accuracy: 5 } }]
+  ])('returns 400 for %s', async (_name, body) => {
+    const { token, round } = await startRound();
+    const res = await request(app).post(shotUrl(round, 1)).set(auth(token)).send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeDefined();
+  });
+ 
+  test('returns 400 for a hole that is not on the course', async () => {
+    const { token, round } = await startRound();
+    const res = await request(app).post(shotUrl(round, 9)).set(auth(token)).send({ club: 'Driver', result: 'Pure' });
+    expect(res.status).toBe(400);
+  });
+});
+ 
+describe('PATCH /api/rounds/:id (finish a round)', () => {
+  test('completes the round, sets finishedAt and recalculates totals', async () => {
+    const { token, round } = await startRound();
+    await request(app).put(holeUrl(round, 1)).set(auth(token)).send({ strokes: 5, putts: 2 });
+ 
+    const res = await request(app).patch(`/api/rounds/${round._id}`).set(auth(token)).send({ status: 'completed' });
+ 
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('completed');
+    expect(res.body.finishedAt).toBeTypeOf('string');
+    expect(res.body.totalStrokes).toBe(5);
+    expect(res.body.holesPlayed).toBe(1);
+  });
+ 
+  test('returns 400 when no hole has been scored', async () => {
+    const { token, round } = await startRound();
+    const res = await request(app).patch(`/api/rounds/${round._id}`).set(auth(token)).send({ status: 'completed' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Score at least one hole before ending the round.');
+  });
+ 
+  test('returns 400 for any status other than completed', async () => {
+    const { token, round } = await startRound();
+    await request(app).put(holeUrl(round, 1)).set(auth(token)).send({ strokes: 5, putts: 2 });
+    const res = await request(app).patch(`/api/rounds/${round._id}`).set(auth(token)).send({ status: 'in-progress' });
+    expect(res.status).toBe(400);
+  });
+ 
+  test('ending a round twice keeps the first finish time', async () => {
+    const { token, round } = await startRound();
+    await request(app).put(holeUrl(round, 1)).set(auth(token)).send({ strokes: 5, putts: 2 });
+    const first = await request(app).patch(`/api/rounds/${round._id}`).set(auth(token)).send({ status: 'completed' });
+    const second = await request(app).patch(`/api/rounds/${round._id}`).set(auth(token)).send({ status: 'completed' });
+    expect(second.status).toBe(200);
+    expect(second.body.finishedAt).toBe(first.body.finishedAt);
+  });
+});
+ 
+describe('GET /api/rounds and GET /api/rounds/:id', () => {
+  test('lists only the logged-in user\'s rounds, newest first, with score details', async () => {
+    const { token, course } = await startRound(); // oldest: still in progress
+    const make = (date) =>
+      request(app).post('/api/rounds').set(auth(token)).send({
+        courseId: String(course._id),
+        date,
+        status: 'completed',
+        score: [{ holeNumber: 1, par: 4, strokes: 4, putts: 1 }]
+      });
+    await make('2026-01-01T10:00:00.000Z');
+    await make('2026-03-01T10:00:00.000Z');
+ 
+    const res = await request(app).get('/api/rounds').set(auth(token));
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(3);
+    // newest first: the in-progress round started "now", then March, then January
+    expect(res.body[0].status).toBe('in-progress');
+    expect(res.body[1].startedAt).toBe('2026-03-01T10:00:00.000Z');
+    expect(res.body[2].startedAt).toBe('2026-01-01T10:00:00.000Z');
+    expect(res.body[1].score[0]).toMatchObject({ par: 4, strokes: 4, putts: 1, shots: [] });
+  });
+ 
+  test('?status=completed filters to finished rounds', async () => {
+    const { token, round } = await startRound();
+    await request(app).put(holeUrl(round, 1)).set(auth(token)).send({ strokes: 5, putts: 2 });
+    await startRound2(token);
+ 
+    const res = await request(app).get('/api/rounds?status=completed').set(auth(token));
+    expect(res.body).toHaveLength(0);
+ 
+    await request(app).patch(`/api/rounds/${round._id}`).set(auth(token)).send({ status: 'completed' });
+    const after = await request(app).get('/api/rounds?status=completed').set(auth(token));
+    expect(after.body).toHaveLength(1);
+    expect(after.body[0]._id).toBe(round._id);
+  });
+ 
+  test('returns 400 for an unknown status filter', async () => {
+    const token = await registerAndGetToken();
+    const res = await request(app).get('/api/rounds?status=banana').set(auth(token));
+    expect(res.status).toBe(400);
+  });
+ 
+  test('GET /api/rounds/:id returns one round', async () => {
+    const { token, round } = await startRound();
+    const res = await request(app).get(`/api/rounds/${round._id}`).set(auth(token));
+    expect(res.status).toBe(200);
+    expect(res.body._id).toBe(round._id);
+  });
+ 
+  test('returns 401 without a token', async () => {
+    expect((await request(app).get('/api/rounds')).status).toBe(401);
+  });
+});
+ 
+// Starts a second round on the same course for a user who already has a token
+async function startRound2(token) {
+  const course = await Course.findOne({ courseName: 'Test Links' });
+  return request(app).post('/api/rounds').set(auth(token)).send({ courseId: String(course._id) });
+}
+ 
+describe('DELETE /api/rounds/:id', () => {
+  test('deletes the round and returns 204 with no body', async () => {
+    const { token, round } = await startRound();
+    const res = await request(app).delete(`/api/rounds/${round._id}`).set(auth(token));
+    expect(res.status).toBe(204);
+    expect(res.text).toBe('');
+    expect((await request(app).get(`/api/rounds/${round._id}`).set(auth(token))).status).toBe(404);
+  });
+ 
+  test('returns 404 when deleting the same round twice', async () => {
+    const { token, round } = await startRound();
+    await request(app).delete(`/api/rounds/${round._id}`).set(auth(token));
+    const res = await request(app).delete(`/api/rounds/${round._id}`).set(auth(token));
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe('Round not found.');
+  });
+});
+ 
+describe('Rounds belong to one user', () => {
+  test('another user gets 404 (not 403) on every round route, and nothing changes', async () => {
+    const { token, round } = await startRound();
+    const other = (await register({ login: 'other', email: 'other@example.com' })).body.token;
+    const url = `/api/rounds/${round._id}`;
+ 
+    const attempts = [
+      request(app).get(url).set(auth(other)),
+      request(app).patch(url).set(auth(other)).send({ status: 'completed' }),
+      request(app).delete(url).set(auth(other)),
+      request(app).put(`${url}/holes/1`).set(auth(other)).send({ strokes: 4, putts: 1 }),
+      request(app).post(`${url}/holes/1/shots`).set(auth(other)).send({ club: 'Driver', result: 'Pure' })
+    ];
+    for (const res of await Promise.all(attempts)) {
+      expect(res.status).toBe(404);
+      expect(res.body.error).toBe('Round not found.');
+    }
+ 
+    // The other user's list is empty and the owner's round is untouched
+    expect((await request(app).get('/api/rounds').set(auth(other))).body).toEqual([]);
+    const mine = (await request(app).get(url).set(auth(token))).body;
+    expect(mine.score[0].shots).toEqual([]);
+    expect(mine.holesPlayed).toBe(0);
+  });
+ 
+  test('a malformed round id returns 404', async () => {
+    const token = await registerAndGetToken();
+    const res = await request(app).get('/api/rounds/not-an-id').set(auth(token));
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe('Round not found.');
+  });
+});
