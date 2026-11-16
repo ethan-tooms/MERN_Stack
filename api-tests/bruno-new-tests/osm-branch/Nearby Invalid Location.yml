@@ -1,0 +1,29 @@
+info:
+  name: Nearby Invalid Location
+  type: http
+  seq: 14
+
+http:
+  method: GET
+  url: "{{baseURL}}/api/courses/nearby?lat=500&lng=-81.2001"
+  auth: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("responds 400 for a latitude out of range (not a 500 from MongoDB)", function () {
+          expect(res.getStatus()).to.equal(400);
+        });
+
+        test("returns a message for the user", function () {
+          expect(res.getBody().error).to.be.a("string");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: Latitude must be between -90 and 90. parseLocation rejects it before the query.
