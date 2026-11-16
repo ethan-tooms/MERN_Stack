@@ -1,0 +1,36 @@
+info:
+  name: Login Injection
+  type: http
+  seq: 20
+
+http:
+  method: POST
+  url: "{{baseURL}}/api/auth/login"
+  body:
+    type: json
+    data: |-
+      {
+        "login": { "$ne": null },
+        "password": "anything"
+      }
+  auth: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("an object as login never logs anyone in", function () {
+          expect(res.getStatus()).to.not.equal(200);
+        });
+
+        test("no token is returned", function () {
+          expect(res.getBody()).to.not.have.property("token");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: 'An object like {"$ne": null} as the login would match the first user if it reached findOne as a query.'
