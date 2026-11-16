@@ -1198,3 +1198,82 @@ describe('utils/osm toCourse', () => {
     expect(c.address).toBe('Orlando, Florida 32816');
   });
 });
+
+// --- Holes from OpenStreetMap (Overpass) -----------------------------------
+
+// What Overpass sends back: one way per hole, tee to green
+const overpassAnswer = (elements) => ({
+  ok: true,
+  json: async () => ({ elements })
+});
+const overpassHole = (ref, par) => ({
+  type: 'way',
+  tags: { golf: 'hole', ref: String(ref), par: String(par) },
+  geometry: [{ lat: 28.57, lon: -81.39 }, { lat: 28.5733, lon: -81.39 }]
+});
+const eighteenHoles = () => Array.from({ length: 18 }, (_, i) => overpassHole(i + 1, 4));
+
+// A course saved from Photon: OSM identity, no holes yet
+const createOsmCourse = () => Course.create({
+  courseName: 'Dubsdread Golf Course',
+  osm: { type: 'way', id: 999 },
+  location: { type: 'Point', coordinates: [-81.39, 28.57] },
+  holesStatus: 'not-loaded',
+  holes: []
+});
+
+describe('GET /api/courses/:id loads holes from OpenStreetMap', () => {
+  test('first visit to a not-loaded course: loads the holes, saves them, returns them', async () => {
+    const course = await createOsmCourse();
+    fetchSpy.mockResolvedValue(overpassAnswer(eighteenHoles()));
+
+    const res = await request(app).get(`/api/courses/${course._id}`);
+    expect(res.status).toBe(200);
+    expect(res.body.holesStatus).toBe('complete');
+    expect(res.body.holes.length).toBe(18);
+    expect(res.body.numberOfHoles).toBe(18);
+    expect(res.body.par).toBe(72);
+
+    const saved = await Course.findById(course._id);
+    expect(saved.holesStatus).toBe('complete');
+    expect(saved.holes.length).toBe(18);
+  });
+
+  test('second visit does not ask Overpass again', async () => {
+    const course = await createOsmCourse();
+    fetchSpy.mockResolvedValue(overpassAnswer(eighteenHoles()));
+
+    await request(app).get(`/api/courses/${course._id}`);
+    await request(app).get(`/api/courses/${course._id}`);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test('Overpass down: still 200, and the course stays not-loaded so it is retried', async () => {
+    const course = await createOsmCourse();
+    fetchSpy.mockRejectedValue(new Error('network down'));
+
+    const res = await request(app).get(`/api/courses/${course._id}`);
+    expect(res.status).toBe(200);
+    expect(res.body.holes).toEqual([]);
+
+    const saved = await Course.findById(course._id);
+    expect(saved.holesStatus).toBe('not-loaded');
+  });
+
+  test('OSM has no holes for the course: saved as none, not retried', async () => {
+    const course = await createOsmCourse();
+    fetchSpy.mockResolvedValue(overpassAnswer([]));
+
+    const res = await request(app).get(`/api/courses/${course._id}`);
+    expect(res.body.holesStatus).toBe('none');
+    await request(app).get(`/api/courses/${course._id}`);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test('a course that already has its holes never calls Overpass', async () => {
+    const [course] = await seedCourses();
+    const res = await request(app).get(`/api/courses/${course._id}`);
+    expect(res.status).toBe(200);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});

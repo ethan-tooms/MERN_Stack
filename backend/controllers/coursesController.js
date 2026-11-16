@@ -4,7 +4,7 @@
 const mongoose = require('mongoose');
 const { Course } = require('../models');
 const { parseLocation, nearPipeline,  } = require('../utils/geo');
-const { searchPhoton } = require('../utils/osm');
+const { searchPhoton, fetchHoles } = require('../utils/osm');
 
 
 // GET /api/courses
@@ -93,9 +93,19 @@ exports.getCourse = async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
         return res.status(400).json({ error:'Course not found.'})
     }
-    const course = await Course.findById(req.params.id);
+    let course = await Course.findById(req.params.id);
     if(!course){
         return res.status(404).json({ error: 'Course not found.'})
     }
-    return res.status(200).json(course)
-}
+    // First visit to an OSM course: load its holes once and save them.
+    // null (no OSM data or Overpass failed): return the course as it is, retried next visit.
+    if (course.holesStatus === 'not-loaded') {
+        const loaded = await fetchHoles(course);
+        if (loaded) {
+            course = await Course.findByIdAndUpdate(course._id, { $set: loaded },
+                { returnDocument: 'after' });
+        }
+    }
+
+    return res.status(200).json(course);
+};
