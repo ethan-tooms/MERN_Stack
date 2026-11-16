@@ -17,8 +17,6 @@ exports.updateMe = async (req, res) => {
     const allowed = ['firstName', 'lastName', 'email', 'phone', 'bag'];
     const updates = {};
 
-    const bag = req.body.bag;
-
     // Check valid club(s): 1–14 different clubs from CLUBS (utils/validate.js)
     if (req.body.bag !== undefined && !isValidBag(req.body.bag)) {
         return res.status(400).json({ error: 'Your bag needs 1 to 14 different' +

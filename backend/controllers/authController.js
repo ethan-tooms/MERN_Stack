@@ -14,19 +14,15 @@ const { isValidEmail, normalizePhone } = require('../utils/validate');
 // 400 missing login/password, bad email or bad phone · 409 login taken
 exports.register = async (req, res) => {
     const { firstName, lastName, login, password, email } = req.body;
-    if(!(login && password)) {
+    if (typeof login !== 'string' || typeof password !== 'string' || !login || !password) {
         return res.status(400).json({ error: 'Login and password are required' });
     }
-    // String() so an object like { "$ne": null } can't be used as a query (NoSQL injection)
-    if(await User.findOne({ login: String(login) })){
-        return res.status(409).json({ error: 'Login already exists'})
-    }
-    // If email => check email
+    // Check email
     if (req.body.email !== undefined && !isValidEmail(req.body.email)){
         return res.status(400).json({ error: 'Please enter a valid email. (e.g., janedoe@gmail.com)' });
     }
 
-    // if phone => check phone
+    // Check phone
     // Any 10-digit format is accepted; it's saved as (xxx) xxx-xxxx.
     // req.body.phone is replaced with the formatted value, and that's what gets saved below.
     if (req.body.phone !== undefined && req.body.phone !== '') {
@@ -35,6 +31,11 @@ exports.register = async (req, res) => {
             return res.status(400).json({ error: 'Please enter a 10-digit phone number.' });
         }
         req.body.phone = phone;
+    }
+    
+    // Check if login taken
+    if(await User.findOne({ login: String(login) })){
+        return res.status(409).json({ error: 'Login already exists'})
     }
     // role is always 'user': a role sent in the body is ignored.
     // The password is hashed by the pre('save') hook in models/User.js.
