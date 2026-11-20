@@ -40,8 +40,8 @@ export function DashboardPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-ink-500">{greeting()},</p>
-          <h1 className="text-3xl font-extrabold tracking-tight text-ink-900">{user?.name.split(' ')[0]}</h1>
+          <p className="font-board text-[15px] font-extrabold tracking-[0.12em] text-cream/75 uppercase">{greeting()},</p>
+          <h1 className="font-board mt-1 text-5xl leading-none font-black text-cream uppercase">{user?.name.split(' ')[0]}</h1>
         </div>
         {homeCourse && !active && (
           <Link to={`/play/${homeCourse.id}`} className={btnSecondary}>
@@ -53,16 +53,16 @@ export function DashboardPage() {
       {active && activeCourse && (
         <Link
           to={`/play/${activeCourse.id}`}
-          className="flex items-center gap-4 rounded-2xl bg-pine-900 p-4 text-white transition hover:bg-pine-950 sm:p-5"
+          className="flex items-center gap-4 rounded-lg border-[6px] border-pine-950 bg-cream p-4 text-pine-900 shadow-[0_6px_18px_rgba(0,0,0,0.3)] transition hover:bg-tile sm:p-5"
         >
-          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-pine-500">
+          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-flag text-white">
             <Play className="size-5 fill-white" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-xs font-bold tracking-[0.12em] text-white/60 uppercase">Round in progress</span>
-            <span className="block truncate text-lg font-bold">{activeCourse.name}</span>
+            <span className="font-board block text-[13px] font-extrabold tracking-[0.12em] text-flag uppercase">Round in progress</span>
+            <span className="font-board block truncate text-[24px] leading-tight font-black uppercase">{activeCourse.name}</span>
           </span>
-          <span className="hidden text-sm font-semibold sm:block">
+          <span className="font-board hidden text-[15px] font-extrabold tracking-[0.06em] uppercase sm:block">
             Resume on hole {active.current + 1} →
           </span>
         </Link>
@@ -73,12 +73,12 @@ export function DashboardPage() {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <Eyebrow>Start a round</Eyebrow>
-              <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-ink-900">Courses near you</h2>
+              <h2 className="mt-1 font-board text-3xl leading-none font-black text-ink-900 uppercase">Courses near you</h2>
             </div>
             <label className="relative sm:w-72">
               <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-ink-400" />
               <input
-                className={`${inputCls} rounded-full py-2.5 pl-10`}
+                className={`${inputCls} py-2.5 pl-10`}
                 placeholder="Search courses or cities"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -86,7 +86,7 @@ export function DashboardPage() {
             </label>
           </div>
 
-          <div className="mt-4 flex items-center justify-between gap-3 rounded-lg bg-mint-50 px-4 py-2.5 text-sm text-ink-700">
+          <div className="mt-4 flex items-center justify-between gap-3 rounded-md bg-mint-100 px-4 py-2.5 text-sm text-ink-700 ring-1 ring-line">
             <span>
               {source === 'pending' && 'Finding your location…'}
               {source === 'sample' && "Location unavailable — showing courses near a sample location by UCF."}
@@ -116,8 +116,8 @@ export function DashboardPage() {
               <li
                 key={course.id}
                 onMouseEnter={() => setSelected(course.id)}
-                className={`flex items-center gap-4 rounded-xl border px-4 py-3.5 transition ${
-                  selected === course.id ? 'border-pine-500/40 bg-mint-50' : 'border-black/[0.07] bg-white'
+                className={`flex items-center gap-4 rounded-md border px-4 py-3.5 transition ${
+                  selected === course.id ? "border-pine-600 bg-mint-50" : "border-line bg-tile"
                 }`}
               >
                 <Link to={`/courses/${course.id}`} className="min-w-0 flex-1">
@@ -126,19 +126,19 @@ export function DashboardPage() {
                     {courseSummary(course)}
                   </p>
                 </Link>
-                <span className="hidden text-[17px] font-bold whitespace-nowrap text-pine-600 tabular-nums sm:block">
+                <span className="hidden font-tile text-[20px] whitespace-nowrap text-pine-600 sm:block">
                   {miles < 100 ? miles.toFixed(1) : Math.round(miles).toLocaleString()} mi
                 </span>
                 <Link
                   to={`/play/${course.id}`}
-                  className="rounded-full bg-pine-600 px-4 py-2 text-[15px] font-bold text-white transition hover:bg-pine-700"
+                  className="font-board rounded-md bg-pine-900 px-4 py-2 text-[15px] font-extrabold tracking-[0.06em] text-cream uppercase transition hover:bg-pine-950"
                 >
                   Start
                 </Link>
               </li>
             ))}
             {coursesError && (
-              <li className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+              <li className="rounded-md border border-flag/30 bg-flag/10 px-4 py-3 text-sm font-medium text-flag-700">
                 Couldn't load courses: {coursesError}
               </li>
             )}
@@ -151,9 +151,9 @@ export function DashboardPage() {
         </Card>
 
         <Card className="lg:sticky lg:top-22">
-          <h2 className="mb-4 text-xl font-extrabold tracking-tight text-ink-900">Your progress</h2>
+          <h2 className="mb-4 font-board text-[26px] leading-none font-black text-ink-900 uppercase">Your progress</h2>
           {roundsError ? (
-            <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+            <p className="rounded-md border border-flag/30 bg-flag/10 px-4 py-3 text-sm font-medium text-flag-700">
               Couldn't load your rounds: {roundsError}
             </p>
           ) : (

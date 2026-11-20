@@ -1,32 +1,100 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap');
 @import 'tailwindcss';
 
+/*
+  PinPoint — "Hand-Slotted Leaderboard" theme.
+  Deep scoreboard green ground, cream board panels, white slotted number tiles,
+  red for under par, ink for over par. Token names are kept from the previous
+  theme (pine / mint / ink / canvas) so existing class names keep working.
+*/
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Archivo', ui-sans-serif, system-ui, sans-serif;
 
-  --color-pine-950: #0a2c1e;
-  --color-pine-900: #0f3d2a;
-  --color-pine-700: #19683f;
-  --color-pine-600: #1f7a4d;
-  --color-pine-500: #2e9a63;
+  /* Board greens (ground, frame, raised panels, actions) */
+  --color-pine-950: #0a2a1e;
+  --color-pine-900: #0f3a2a;
+  --color-pine-800: #16503a;
+  --color-pine-700: #154a35;
+  --color-pine-600: #1b5c42;
+  --color-pine-500: #2f7d58;
 
-  --color-mint-50: #f0f8f3;
-  --color-mint-100: #e2f1e8;
-  --color-mint-200: #cfe6d8;
+  /* Cream board surfaces */
+  --color-mint-50: #fbf8ee;
+  --color-mint-100: #f1ecdc;
+  --color-mint-200: #ddd5bd;
 
-  --color-ink-900: #141c18;
-  --color-ink-700: #3a4741;
-  --color-ink-500: #5f6b65;
-  --color-ink-400: #8a948f;
+  /* Ink on cream */
+  --color-ink-900: #1a1a17;
+  --color-ink-700: #3d3a30;
+  --color-ink-500: #625c4b;
+  --color-ink-400: #736c57;
 
-  --color-canvas: #f4f6f3;
+  --color-canvas: #0f3a2a;
+  --color-board: #f4f0e3;
+  --color-tile: #fffdf7;
+  --color-line: #d8d0b8;
+  --color-flag: #c8262c;
+  --color-flag-700: #a51d22;
+  --color-brass: #d9b04a;
+  --color-cream: #f4f0e3;
 
   --spacing-22: 5.5rem;
 }
 
+@utility font-board {
+  font-stretch: 70%;
+}
+@utility font-tile {
+  font-stretch: 64%;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
 @layer base {
+  html {
+    background: var(--color-canvas);
+    scrollbar-color: var(--color-pine-500) var(--color-pine-950);
+  }
   body {
     @apply bg-canvas font-sans text-ink-900 antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  ::selection {
+    background: var(--color-brass);
+    color: var(--color-pine-950);
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-brass);
+    outline-offset: 2px;
+  }
+  input,
+  select,
+  textarea {
+    caret-color: var(--color-flag);
+  }
+  a {
+    text-underline-offset: 3px;
+  }
+}
+
+/* The signature moment: number tiles flip into their slots once, on load. */
+@keyframes tile-flip {
+  from {
+    transform: perspective(240px) rotateX(-88deg);
+    opacity: 0.2;
+  }
+  to {
+    transform: perspective(240px) rotateX(0deg);
+    opacity: 1;
+  }
+}
+.tile-flip {
+  animation: tile-flip 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: 50% 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile-flip {
+    animation: none;
   }
 }
 
@@ -35,8 +103,12 @@
   font-family: var(--font-sans);
 }
 .leaflet-popup-content-wrapper {
-  border-radius: 14px;
-  box-shadow: 0 10px 30px rgba(10, 44, 30, 0.18);
+  border-radius: 8px;
+  background: var(--color-board);
+  box-shadow: 0 10px 30px rgba(10, 42, 30, 0.28);
+}
+.leaflet-popup-tip {
+  background: var(--color-board);
 }
 .leaflet-popup-content {
   margin: 12px 14px;

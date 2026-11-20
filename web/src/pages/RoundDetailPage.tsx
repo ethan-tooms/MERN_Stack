@@ -38,14 +38,14 @@ export function RoundDetailPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-4">
-      <Link to="/stats" className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-500 hover:text-ink-900">
+      <Link to="/stats" className="font-board inline-flex items-center gap-1.5 text-[15px] font-extrabold tracking-[0.08em] text-cream/75 uppercase hover:text-cream">
         <ArrowLeft className="size-4" /> All rounds
       </Link>
 
       {params.get('new') && (
-        <div className="flex items-center gap-3 rounded-2xl bg-pine-600 px-5 py-4 text-white">
-          <CheckCircle2 className="size-6 shrink-0" />
-          <p className="font-semibold">Round saved. Nice playing — here's how it went.</p>
+        <div className="flex items-center gap-3 rounded-md bg-cream px-5 py-4 text-pine-900 shadow-[0_2px_0_rgba(0,0,0,0.25)]">
+          <CheckCircle2 className="size-6 shrink-0 text-pine-600" />
+          <p className="font-bold">Round saved. Nice playing — here's how it went.</p>
         </div>
       )}
 
@@ -53,11 +53,11 @@ export function RoundDetailPage() {
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <Eyebrow>{formatDate(round.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</Eyebrow>
-            <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-ink-900">{round.courseName}</h1>
+            <h1 className="mt-1 font-board text-3xl leading-none font-black text-ink-900 uppercase">{round.courseName}</h1>
           </div>
           <button
             onClick={() => setConfirmDelete(true)}
-            className="grid size-10 shrink-0 place-items-center rounded-full text-ink-400 hover:bg-red-50 hover:text-red-600"
+            className="grid size-10 shrink-0 place-items-center rounded-full text-ink-400 hover:bg-flag/10 hover:text-flag"
             aria-label="Delete round"
           >
             <Trash2 className="size-5" />

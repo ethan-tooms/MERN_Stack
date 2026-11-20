@@ -41,7 +41,7 @@ export function CourseMap({ courses, center, showUser = true, selectedId, onSele
   const selected = courses.find((c) => c.id === selectedId)
 
   return (
-    <div className={`relative isolate overflow-hidden rounded-xl border border-black/[0.06] ${className}`}>
+    <div className={`relative isolate overflow-hidden rounded-md border border-line ${className}`}>
       <MapContainer center={[center.lat, center.lng]} zoom={11} scrollWheelZoom={false} className="size-full">
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
@@ -70,7 +70,7 @@ export function CourseMap({ courses, center, showUser = true, selectedId, onSele
               key={c.id}
               center={[c.lat, c.lng]}
               radius={active ? 11 : 8}
-              pathOptions={{ color: '#fff', weight: 3, fillColor: active ? '#0f3d2a' : '#1f7a4d', fillOpacity: 1 }}
+              pathOptions={{ color: '#fff', weight: 3, fillColor: active ? '#c8262c' : '#0f3a2a', fillOpacity: 1 }}
               eventHandlers={{ click: () => onSelect?.(c.id) }}
             >
               <Popup>
@@ -81,7 +81,7 @@ export function CourseMap({ courses, center, showUser = true, selectedId, onSele
                   </p>
                   <Link
                     to={`/play/${c.id}`}
-                    className="mt-2 inline-flex rounded-full bg-pine-600 px-3.5 py-1.5 text-[13px] font-bold !text-white"
+                    className="mt-2 font-board inline-flex rounded-md bg-pine-900 px-3.5 py-1.5 text-[14px] font-extrabold tracking-[0.06em] uppercase !text-cream"
                   >
                     Start round
                   </Link>

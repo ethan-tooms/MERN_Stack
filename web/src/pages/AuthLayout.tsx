@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Logo } from '../components/Logo'
+import { Tiles } from '../components/ui'
 
 const HERO =
   'https://images.unsplash.com/photo-1637345853431-2ad143458e7a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1400'
@@ -11,29 +12,29 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
         <img
           src={HERO}
           alt="Red and white pin flag on a golf green"
-          className="absolute inset-0 size-full object-cover opacity-80"
+          className="absolute inset-0 size-full object-cover opacity-70"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-pine-950 via-pine-950/40 to-pine-950/10" />
+        <div className="absolute inset-0 bg-gradient-to-t from-pine-950 via-pine-950/50 to-pine-950/10" />
         <div className="relative flex h-full flex-col justify-between p-10 xl:p-14">
           <Logo light />
-          <div className="max-w-md">
-            <p className="text-4xl leading-[1.1] font-extrabold tracking-tight text-white xl:text-5xl">
+          <div className="max-w-lg">
+            <p className="font-board text-6xl leading-[0.92] font-black text-cream uppercase xl:text-7xl">
               Every stroke,
               <br />
-              right on target.
+              on the board.
             </p>
-            <p className="mt-4 text-lg text-white/75">
+            <p className="mt-5 max-w-md text-lg text-cream/80">
               Find courses near you, keep score hole by hole, and watch your game improve round after round.
             </p>
-            <div className="mt-8 flex gap-8 text-white">
+            <div className="mt-8 flex gap-8 text-cream">
               {[
                 ['18', 'hole scorecards'],
                 ['Live', 'course map'],
                 ['Smart', 'progress stats'],
               ].map(([a, b]) => (
                 <div key={b}>
-                  <p className="text-2xl font-extrabold">{a}</p>
-                  <p className="text-sm text-white/60">{b}</p>
+                  {a === '18' ? <Tiles value={a} size="sm" /> : <p className="font-tile text-[30px] leading-9">{a}</p>}
+                  <p className="mt-1.5 text-sm text-cream/70">{b}</p>
                 </div>
               ))}
             </div>
@@ -41,13 +42,13 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
         </div>
       </aside>
 
-      <div className="flex flex-col px-5 py-8 sm:px-10">
+      <div className="flex flex-col bg-board px-5 py-8 sm:px-10">
         <div className="lg:hidden">
           <Logo />
         </div>
         <div className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center py-10">
-          <h1 className="text-3xl font-extrabold tracking-tight text-ink-900">{title}</h1>
-          <p className="mt-2 text-ink-500">{subtitle}</p>
+          <h1 className="font-board text-5xl leading-none font-black text-ink-900 uppercase">{title}</h1>
+          <p className="mt-3 text-ink-500">{subtitle}</p>
           <div className="mt-8">{children}</div>
         </div>
       </div>
@@ -58,7 +59,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
 export function Field({ label, htmlFor, children, hint }: { label: string; htmlFor: string; children: ReactNode; hint?: string }) {
   return (
     <div>
-      <label htmlFor={htmlFor} className="mb-1.5 block text-sm font-semibold text-ink-900">
+      <label htmlFor={htmlFor} className="font-board mb-1.5 block text-[14px] font-extrabold tracking-[0.08em] text-ink-900 uppercase">
         {label}
       </label>
       {children}
@@ -70,7 +71,7 @@ export function Field({ label, htmlFor, children, hint }: { label: string; htmlF
 export function FormError({ message }: { message: string | null }) {
   if (!message) return null
   return (
-    <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+    <p role="alert" className="rounded-md border border-flag/30 bg-flag/10 px-4 py-3 text-sm font-semibold text-flag-700">
       {message}
     </p>
   )

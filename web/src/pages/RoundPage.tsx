@@ -21,15 +21,15 @@ function newRound(course: Course): ActiveRound {
 
 function Stepper({ label, value, onChange, min }: { label: string; value: number; onChange: (v: number) => void; min: number }) {
   const btn =
-    'grid size-12 place-items-center rounded-full border border-black/10 bg-white text-pine-600 transition hover:bg-mint-50 active:scale-95 disabled:opacity-30 sm:size-14'
+    'grid size-12 place-items-center rounded-md border border-line bg-tile text-pine-900 shadow-[0_2px_0_rgba(0,0,0,0.15)] transition hover:bg-mint-100 active:translate-y-px active:shadow-none disabled:opacity-30 sm:size-14'
   return (
-    <div className="rounded-xl border border-black/[0.06] bg-white p-3.5 sm:p-4">
-      <p className="text-[11px] font-semibold tracking-[0.1em] text-ink-500 uppercase">{label}</p>
+    <div className="rounded-md border border-line bg-tile p-3.5 sm:p-4">
+      <p className="font-board text-[13px] font-extrabold tracking-[0.12em] text-ink-500 uppercase">{label}</p>
       <div className="mt-2 flex items-center justify-between">
         <button type="button" className={btn} onClick={() => onChange(value - 1)} disabled={value <= min} aria-label={`Decrease ${label}`}>
           <Minus className="size-5" />
         </button>
-        <span className="text-4xl font-extrabold text-ink-900 tabular-nums">{value}</span>
+        <span className="font-tile grid h-16 min-w-14 place-items-center rounded-[3px] bg-mint-50 px-2 text-[46px] text-ink-900 shadow-[inset_0_-2px_0_rgba(0,0,0,0.12),0_1px_0_rgba(0,0,0,0.2)]">{value}</span>
         <button type="button" className={btn} onClick={() => onChange(value + 1)} disabled={value >= 15} aria-label={`Increase ${label}`}>
           <Plus className="size-5" />
         </button>
@@ -79,7 +79,7 @@ export function RoundPage() {
     return (
       <Card className="mx-auto max-w-lg text-center">
         <Eyebrow>Round already in progress</Eyebrow>
-        <h1 className="mt-2 text-2xl font-extrabold text-ink-900">You're mid-round at {other?.name ?? 'another course'}</h1>
+        <h1 className="mt-2 font-board text-3xl leading-none font-black text-ink-900 uppercase">You're mid-round at {other?.name ?? 'another course'}</h1>
         <p className="mt-2 text-ink-500">Resume that round, or discard it and start fresh at {course.name}.</p>
         <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
           <Link to={`/play/${conflict.courseId}`} className={btnPrimary}>
@@ -152,11 +152,11 @@ export function RoundPage() {
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <Eyebrow>Round in progress</Eyebrow>
-            <h1 className="mt-1 truncate text-2xl font-extrabold tracking-tight text-ink-900">{course.name}</h1>
+            <h1 className="mt-1 font-board sm:truncate text-3xl leading-none font-black text-ink-900 uppercase">{course.name}</h1>
           </div>
           <div className="shrink-0 text-right">
-            <p className="text-xs font-semibold tracking-[0.1em] text-ink-500 uppercase">Total</p>
-            <p className={`text-4xl leading-none font-extrabold tabular-nums ${toPar > 0 ? 'text-ink-900' : toPar < 0 ? 'text-red-600' : 'text-pine-600'}`}>
+            <p className="font-board text-[13px] font-extrabold tracking-[0.12em] text-ink-500 uppercase">Total</p>
+            <p className={`font-tile text-5xl leading-none ${toPar > 0 ? 'text-ink-900' : toPar < 0 ? 'text-flag' : 'text-pine-600'}`}>
               {formatToPar(toPar)}
             </p>
             <p className="mt-1 text-sm text-ink-500">
@@ -165,15 +165,15 @@ export function RoundPage() {
           </div>
         </div>
 
-        <div className="mt-6 rounded-2xl border border-mint-200 bg-mint-50 p-4 sm:p-6">
+        <div className="mt-6 rounded-md bg-mint-100 p-4 ring-1 ring-line sm:p-6">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <div className="flex flex-wrap items-baseline gap-x-4">
-              <h2 className="text-2xl font-extrabold text-ink-900">Hole {hole.number}</h2>
+              <h2 className="font-board text-3xl leading-none font-black text-ink-900 uppercase">Hole {hole.number}</h2>
               <span className="text-ink-700">Par {hole.par}</span>
               {hole.yards != null && <span className="text-ink-700">{hole.yards} yds</span>}
               {hole.handicap != null && <span className="text-ink-700">HCP {hole.handicap}</span>}
             </div>
-            <span className="text-sm font-semibold text-pine-700">{TYPE_LABEL[type]}</span>
+            <span className="font-board text-[15px] font-extrabold tracking-[0.08em] uppercase text-pine-600">{TYPE_LABEL[type]}</span>
           </div>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -196,7 +196,7 @@ export function RoundPage() {
               </button>
             )}
           </div>
-          {error && <p className="mt-3 text-sm font-medium text-red-600">{error}</p>}
+          {error && <p className="mt-3 text-sm font-medium text-flag">{error}</p>}
           {USING_MOCK && unscored >= 0 && (
             <p className="mt-4 text-sm text-ink-500">
               Preview shortcut:{' '}
@@ -218,7 +218,7 @@ export function RoundPage() {
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
           <ScoreLegend />
-          <button onClick={() => setConfirmQuit(true)} className="font-semibold text-red-600 hover:underline">
+          <button onClick={() => setConfirmQuit(true)} className="font-board font-extrabold tracking-[0.06em] text-flag uppercase hover:underline">
             Quit round
           </button>
         </div>

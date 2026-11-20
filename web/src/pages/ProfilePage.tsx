@@ -44,11 +44,11 @@ export function ProfilePage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <Card className="flex flex-col items-center gap-5 text-center sm:flex-row sm:text-left">
-        <div className="grid size-20 shrink-0 place-items-center rounded-full bg-pine-600 text-2xl font-extrabold text-white">
+        <div className="font-tile grid size-20 shrink-0 place-items-center rounded-md bg-tile text-[38px] text-pine-900 shadow-[inset_0_-3px_0_rgba(0,0,0,0.12),0_2px_0_rgba(0,0,0,0.2)] ring-1 ring-line">
           {initials(user!.name)}
         </div>
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-extrabold tracking-tight text-ink-900">{user!.name}</h1>
+          <h1 className="font-board text-3xl leading-none font-black text-ink-900 uppercase">{user!.name}</h1>
           <p className="text-ink-500">
             @{user!.login}
             {user!.email && <> · {user!.email}</>}
@@ -75,7 +75,7 @@ export function ProfilePage() {
       </div>
 
       <Card>
-        <h2 className="text-lg font-bold text-ink-900">Account details</h2>
+        <h2 className="font-board text-[22px] font-black text-ink-900 uppercase">Account details</h2>
         <form onSubmit={onSave} className="mt-5 space-y-5" noValidate>
           <FormError message={error} />
           <div className="grid gap-5 sm:grid-cols-2">
@@ -86,7 +86,7 @@ export function ProfilePage() {
               <input id="p-last" className={inputCls} value={lastName} onChange={(e) => setLastName(e.target.value)} />
             </Field>
             <Field label="Username" htmlFor="p-login" hint="Usernames can't be changed.">
-              <input id="p-login" className={`${inputCls} bg-black/[0.03] text-ink-500`} value={user!.login} readOnly />
+              <input id="p-login" className={`${inputCls} !bg-mint-100 text-ink-500`} value={user!.login} readOnly />
             </Field>
             <Field label="Email" htmlFor="p-email">
               <input id="p-email" type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -112,7 +112,7 @@ export function ProfilePage() {
         </form>
       </Card>
 
-      <p className="text-center text-xs text-ink-400">
+      <p className="text-center text-xs text-cream/60">
         Server: {API_LABEL}
         {!USING_MOCK && (
           <>

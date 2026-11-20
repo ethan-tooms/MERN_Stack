@@ -1,17 +1,18 @@
 import { scoreType } from '../lib/stats'
 
+/* Scoreboard convention: red under par, ink over par. Circles for under, squares for over. */
 const STYLES = {
-  eagle: 'rounded-full bg-amber-500 text-white',
-  birdie: 'rounded-full ring-[1.5px] ring-red-500 text-red-600',
+  eagle: 'rounded-full bg-flag text-white',
+  birdie: 'rounded-full ring-2 ring-flag text-flag',
   par: 'text-ink-900',
-  bogey: 'rounded-[4px] ring-[1.5px] ring-blue-600 text-blue-700',
-  double: 'rounded-[4px] bg-blue-600 text-white',
+  bogey: 'rounded-[3px] ring-2 ring-ink-700 text-ink-900',
+  double: 'rounded-[3px] bg-ink-900 text-cream',
 }
 
 export function ScoreMark({ strokes, par, size = 'md' }: { strokes: number; par: number; size?: 'sm' | 'md' }) {
-  const dims = size === 'sm' ? 'size-6 text-[12px]' : 'size-7 text-[14px]'
+  const dims = size === 'sm' ? 'size-6 text-[14px]' : 'size-7 text-[17px]'
   return (
-    <span className={`inline-grid place-items-center font-bold tabular-nums ${dims} ${STYLES[scoreType(strokes, par)]}`}>
+    <span className={`font-tile inline-grid place-items-center ${dims} ${STYLES[scoreType(strokes, par)]}`}>
       {strokes}
     </span>
   )

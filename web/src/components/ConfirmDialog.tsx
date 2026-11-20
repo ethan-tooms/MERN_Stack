@@ -21,22 +21,24 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = '
 
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-[2000] grid place-items-center bg-pine-950/40 p-4 backdrop-blur-[2px]" onClick={onCancel}>
+    <div className="fixed inset-0 z-[2000] grid place-items-center bg-pine-950/60 p-4" onClick={onCancel}>
       <div
         role="dialog"
         aria-modal="true"
-        className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl"
+        className="w-full max-w-sm rounded-lg border-[6px] border-pine-950 bg-board p-6 shadow-[0_20px_50px_rgba(0,0,0,0.4)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-bold text-ink-900">{title}</h2>
+        <h2 className="font-board text-2xl font-black text-ink-900 uppercase">{title}</h2>
         <p className="mt-2 text-[15px] text-ink-500">{body}</p>
         <div className="mt-6 flex justify-end gap-2">
-          <button onClick={onCancel} className="rounded-full px-4 py-2 font-semibold text-ink-700 hover:bg-black/5">
+          <button onClick={onCancel} className="font-board rounded-md px-4 py-2 font-extrabold tracking-[0.04em] text-ink-700 uppercase hover:bg-black/5">
             {cancelLabel}
           </button>
           <button
             onClick={onConfirm}
-            className={`rounded-full px-4 py-2 font-bold text-white ${danger ? 'bg-red-600 hover:bg-red-700' : 'bg-pine-600 hover:bg-pine-700'}`}
+            className={`font-board rounded-md px-4 py-2 font-extrabold tracking-[0.04em] uppercase ${
+              danger ? 'bg-flag text-white hover:bg-flag-700' : 'bg-pine-900 text-cream hover:bg-pine-950'
+            }`}
           >
             {confirmLabel}
           </button>
