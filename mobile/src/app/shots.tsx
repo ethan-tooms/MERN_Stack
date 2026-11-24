@@ -1,0 +1,180 @@
+/** Shot logger: log each shot after walking to the ball. */
+import { Ionicons } from '@expo/vector-icons'
+import { Redirect, router } from 'expo-router'
+import { useState } from 'react'
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+
+import type { Club, ShotResult } from '@/api'
+import { Button, Chip, HoleArt, Label, T } from '@/components/ui'
+import { useApp } from '@/state/app-state'
+import { colors, radius, shadow } from '@/theme'
+
+const results: ShotResult[] = ['Pure', 'Fade', 'Draw', 'Fat', 'Thin']
+
+export default function Shots() {
+  const { active, hole, user, courses, logShot, saveHole, notify } = useApp()
+  const insets = useSafeAreaInsets()
+  const bag = user?.bag ?? []
+  const [club, setClub] = useState<Club>(bag.includes('7i') ? '7i' : bag[0])
+  const [result, setResult] = useState<ShotResult>('Fade')
+  const h = active?.score[hole]
+  const [putts, setPutts] = useState(h?.putts ?? 0)
+
+  if (!active || !h) return <Redirect href="/courses" />
+
+  const shots = h.shots
+  const next = shots.length + 1
+  const yards = courses.find((c) => c._id === active.courseId)?.holes[hole]?.yards
+
+  function log() {
+    // #10 api.logShot. Later: add the phone's GPS position (where this shot finished).
+    logShot({ club, result })
+  }
+
+  function update() {
+    // #9 api.saveHole — strokes = shots logged + putts
+    saveHole(shots.length + putts, putts)
+    router.back()
+  }
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.pale }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }} bounces={false}>
+        {/* PLACEHOLDER hole map. Later: the real hole from OpenStreetMap. */}
+        <View style={[s.map, { paddingTop: insets.top + 10 }]}>
+          <HoleArt style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }, { scale: 1.9 }] }]} />
+          <View style={s.mapTop}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Back to scoring" onPress={() => router.back()} style={s.mapBtn}>
+              <Ionicons name="chevron-back" size={26} color={colors.white} />
+            </Pressable>
+            <View style={s.pill}>
+              <T weight="bold" style={{ color: colors.white }}>
+                Hole {hole + 1} · Par {h.par}
+                {yards ? ` · ${yards} yds` : ''}
+              </T>
+            </View>
+            <View style={{ width: 48 }} />
+          </View>
+          <View style={s.mapHelper}>
+            <T weight="bold" style={{ color: colors.white, fontSize: 12 }}>
+              Hole map coming soon
+            </T>
+          </View>
+        </View>
+
+        <View style={s.sheet}>
+          <View style={s.handle} />
+          <View style={s.heading}>
+            <View style={{ flex: 1 }}>
+              <T weight="heading" style={{ fontSize: 22 }}>
+                Shot {next} · Log at your ball
+              </T>
+              <T style={{ color: '#526159', fontSize: 14, marginTop: 2 }}>
+                Reached your ball? Pick the club and result for shot {next}.
+              </T>
+            </View>
+            <View style={s.count}>
+              <T weight="bold" style={{ color: colors.green, fontSize: 13 }}>
+                {shots.length} logged
+              </T>
+            </View>
+          </View>
+
+          <Label style={{ marginTop: 14 }}>CLUB</Label>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+            {bag.map((c) => (
+              <Chip key={c} label={c} active={club === c} onPress={() => setClub(c)} />
+            ))}
+          </ScrollView>
+
+          <Label>RESULT</Label>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 }}>
+            {results.map((r) => (
+              <Chip key={r} label={r} active={result === r} onPress={() => setResult(r)} />
+            ))}
+          </View>
+
+          <View style={s.putts}>
+            <View style={{ flex: 1 }}>
+              <T weight="bold" style={{ color: '#596761', fontSize: 12, letterSpacing: 1 }}>
+                PUTTS
+              </T>
+              <T style={{ color: colors.faint, fontSize: 11, marginTop: 2 }}>Included in the recorded stroke total</T>
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel="One less putt" onPress={() => setPutts(Math.max(0, putts - 1))} style={s.step}>
+              <T weight="bold" style={{ fontSize: 20, color: colors.green }}>−</T>
+            </Pressable>
+            <T weight="heading" style={{ width: 34, textAlign: 'center', fontSize: 20 }}>
+              {putts}
+            </T>
+            <Pressable accessibilityRole="button" accessibilityLabel="One more putt" onPress={() => setPutts(Math.min(9, putts + 1))} style={s.step}>
+              <T weight="bold" style={{ fontSize: 20, color: colors.green }}>+</T>
+            </Pressable>
+          </View>
+
+          <View style={{ flexDirection: 'row', gap: 9, marginTop: 12 }}>
+            <Button title={`Log shot ${next}`} icon="locate-outline" onPress={log} style={{ flex: 1 }} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Record swing video"
+              onPress={() => notify('Swing video recording comes in the next build.')}
+              style={s.video}>
+              <Ionicons name="videocam-outline" size={24} color={colors.green} />
+            </Pressable>
+          </View>
+
+          <View style={s.list}>
+            {shots.length ? (
+              shots.map((shot) => (
+                <View key={shot._id} style={s.shotRow}>
+                  <View style={s.index}>
+                    <T weight="bold" style={{ color: colors.green }}>
+                      {shot.shotNumber}
+                    </T>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <T weight="bold" style={{ fontSize: 16 }}>
+                      {shot.club}
+                    </T>
+                    <T style={{ color: '#606c66' }}>{shot.result}</T>
+                  </View>
+                  <T weight="bold" style={{ color: colors.green, fontSize: 12 }}>
+                    Saved
+                  </T>
+                </View>
+              ))
+            ) : (
+              <T style={{ textAlign: 'center', color: '#6b7771', paddingVertical: 18 }}>No shots logged for this hole yet.</T>
+            )}
+          </View>
+
+          <Button
+            title={`Update scorecard · ${shots.length ? shots.length + putts : '–'} ${shots.length + putts === 1 ? 'stroke' : 'strokes'} →`}
+            disabled={!shots.length}
+            onPress={update}
+            style={{ marginTop: 14 }}
+          />
+        </View>
+      </ScrollView>
+    </View>
+  )
+}
+
+const s = StyleSheet.create({
+  map: { height: 360, overflow: 'hidden', backgroundColor: colors.rough },
+  mapTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18 },
+  mapBtn: { width: 48, height: 48, borderRadius: 15, backgroundColor: '#102d20dc', alignItems: 'center', justifyContent: 'center' },
+  pill: { paddingVertical: 9, paddingHorizontal: 15, borderRadius: 16, backgroundColor: '#102d20e8' },
+  mapHelper: { position: 'absolute', bottom: 34, alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 13, borderRadius: 13, backgroundColor: '#102d20dc' },
+  sheet: { marginTop: -16, padding: 18, paddingTop: 10, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, backgroundColor: colors.pale },
+  handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, backgroundColor: '#c8d1cb', marginBottom: 12 },
+  heading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  count: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 18, backgroundColor: colors.chip },
+  putts: { minHeight: 62, flexDirection: 'row', alignItems: 'center', marginTop: 12, paddingLeft: 14, paddingRight: 12, borderWidth: 1, borderColor: colors.line, borderRadius: 16, backgroundColor: colors.white },
+  step: { width: 38, height: 38, borderRadius: 11, backgroundColor: '#edf1ed', alignItems: 'center', justifyContent: 'center' },
+  video: { width: 58, minHeight: 56, borderRadius: 16, borderWidth: 1, borderColor: colors.green, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
+  list: { marginTop: 16, borderRadius: 20, backgroundColor: colors.white, paddingHorizontal: 15, ...shadow },
+  shotRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 1, borderBottomColor: '#e4e8e4' },
+  index: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#e8f1ea', alignItems: 'center', justifyContent: 'center' },
+})
