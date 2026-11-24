@@ -61,13 +61,33 @@ export default function RoundDetail() {
               </View>
               {h.shots.length ? (
                 <View style={s.chips}>
-                  {h.shots.map((shot) => (
-                    <View key={shot._id} style={s.chip}>
-                      <T weight="bold" style={{ fontSize: 12, color: colors.chipText }}>
-                        {shot.shotNumber}. {shot.club} · {shot.result}
-                      </T>
-                    </View>
-                  ))}
+                  {h.shots.map((shot) =>
+                    shot.videoUrl ? (
+                      // A shot with a swing video: tap to watch it
+                      <Pressable
+                        key={shot._id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Watch swing video for hole ${h.holeNumber}, shot ${shot.shotNumber}`}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/video',
+                            params: { url: shot.videoUrl!, title: `Hole ${h.holeNumber} · Shot ${shot.shotNumber} · ${shot.club}` },
+                          })
+                        }
+                        style={[s.chip, s.videoChip]}>
+                        <Ionicons name="play" size={12} color={colors.white} />
+                        <T weight="bold" style={{ fontSize: 12, color: colors.white }}>
+                          {shot.shotNumber}. {shot.club} · {shot.result}
+                        </T>
+                      </Pressable>
+                    ) : (
+                      <View key={shot._id} style={s.chip}>
+                        <T weight="bold" style={{ fontSize: 12, color: colors.chipText }}>
+                          {shot.shotNumber}. {shot.club} · {shot.result}
+                        </T>
+                      </View>
+                    ),
+                  )}
                 </View>
               ) : (
                 <T style={{ color: '#87928c', fontSize: 12, marginTop: 4 }}>No shots logged</T>
@@ -111,4 +131,5 @@ const s = StyleSheet.create({
   tile: { flex: 1, padding: 13, borderRadius: 18, backgroundColor: colors.white, ...shadow },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 7 },
   chip: { paddingVertical: 5, paddingHorizontal: 10, borderRadius: 12, backgroundColor: '#eef4ef' },
+  videoChip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.green },
 })

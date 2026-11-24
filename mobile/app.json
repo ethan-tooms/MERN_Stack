@@ -40,7 +40,17 @@
           "imageWidth": 76
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-video",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "PinPoint uses the camera to record your swing.",
+          "microphonePermission": "PinPoint records audio with your swing videos.",
+          "barcodeScannerEnabled": false
+        }
+      ],
+      "expo-maps"
     ],
     "experiments": {
       "typedRoutes": false,

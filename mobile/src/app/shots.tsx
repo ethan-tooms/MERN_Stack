@@ -6,14 +6,15 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import type { Club, ShotResult } from '@/api'
-import { Button, Chip, HoleArt, Label, T } from '@/components/ui'
+import { HoleMap } from '@/components/HoleMap'
+import { Button, Chip, Label, T } from '@/components/ui'
 import { useApp } from '@/state/app-state'
 import { colors, radius, shadow } from '@/theme'
 
 const results: ShotResult[] = ['Pure', 'Fade', 'Draw', 'Fat', 'Thin']
 
 export default function Shots() {
-  const { active, hole, user, courses, logShot, saveHole, notify } = useApp()
+  const { active, hole, user, courses, logShot, saveHole, pendingVideo, setPendingVideo } = useApp()
   const insets = useSafeAreaInsets()
   const bag = user?.bag ?? []
   const [club, setClub] = useState<Club>(bag.includes('7i') ? '7i' : bag[0])
@@ -25,10 +26,13 @@ export default function Shots() {
 
   const shots = h.shots
   const next = shots.length + 1
-  const yards = courses.find((c) => c._id === active.courseId)?.holes[hole]?.yards
+  const course = courses.find((c) => c._id === active.courseId)
+  const yards = course?.holes[hole]?.yards
+  // GeoJSON is [lng, lat]: where the map looks before there's a GPS fix or a pin
+  const courseSpot = course ? { lat: course.location.coordinates[1], lng: course.location.coordinates[0] } : undefined
 
   function log() {
-    // #10 api.logShot. Later: add the phone's GPS position (where this shot finished).
+    // #10 api.logShot. The app state adds the phone's GPS position (where this shot finished).
     logShot({ club, result })
   }
 
@@ -41,9 +45,8 @@ export default function Shots() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.pale }}>
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }} bounces={false}>
-        {/* PLACEHOLDER hole map. Later: the real hole from OpenStreetMap. */}
-        <View style={[s.map, { paddingTop: insets.top + 10 }]}>
-          <HoleArt style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }, { scale: 1.9 }] }]} />
+        {/* Live map: you, and a pin where each earlier shot on this hole finished */}
+        <HoleMap shots={shots} fallback={courseSpot} controlsTop={insets.top + 70} style={[s.map, { paddingTop: insets.top + 10 }]}>
           <View style={s.mapTop}>
             <Pressable accessibilityRole="button" accessibilityLabel="Back to scoring" onPress={() => router.back()} style={s.mapBtn}>
               <Ionicons name="chevron-back" size={26} color={colors.white} />
@@ -56,12 +59,12 @@ export default function Shots() {
             </View>
             <View style={{ width: 48 }} />
           </View>
-          <View style={s.mapHelper}>
+          <View style={s.mapHelper} pointerEvents="none">
             <T weight="bold" style={{ color: colors.white, fontSize: 12 }}>
-              Hole map coming soon
+              {shots.length ? 'Pins show where each shot finished' : 'Log this shot here, at your ball'}
             </T>
           </View>
-        </View>
+        </HoleMap>
 
         <View style={s.sheet}>
           <View style={s.handle} />
@@ -117,12 +120,24 @@ export default function Shots() {
             <Button title={`Log shot ${next}`} icon="locate-outline" onPress={log} style={{ flex: 1 }} />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Record swing video"
-              onPress={() => notify('Swing video recording comes in the next build.')}
-              style={s.video}>
-              <Ionicons name="videocam-outline" size={24} color={colors.green} />
+              accessibilityLabel={pendingVideo ? 'Retake swing video' : 'Record swing video'}
+              onPress={() => router.push('/record')}
+              style={[s.video, pendingVideo && { backgroundColor: colors.green }]}>
+              <Ionicons name={pendingVideo ? 'videocam' : 'videocam-outline'} size={24} color={pendingVideo ? colors.white : colors.green} />
             </Pressable>
           </View>
+
+          {pendingVideo && (
+            <View style={s.pending}>
+              <Ionicons name="checkmark-circle" size={20} color={colors.green} />
+              <T style={{ flex: 1, color: '#33423a' }}>Swing video ready · it saves with shot {next}.</T>
+              <Pressable accessibilityRole="button" onPress={() => setPendingVideo(null)} hitSlop={8}>
+                <T weight="bold" style={{ color: colors.green }}>
+                  Remove
+                </T>
+              </Pressable>
+            </View>
+          )}
 
           <View style={s.list}>
             {shots.length ? (
@@ -139,9 +154,25 @@ export default function Shots() {
                     </T>
                     <T style={{ color: '#606c66' }}>{shot.result}</T>
                   </View>
-                  <T weight="bold" style={{ color: colors.green, fontSize: 12 }}>
-                    Saved
-                  </T>
+                  {shot.videoUrl ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Watch swing video for shot ${shot.shotNumber}`}
+                      onPress={() =>
+                        router.push({ pathname: '/video', params: { url: shot.videoUrl!, title: `Shot ${shot.shotNumber} · ${shot.club}` } })
+                      }
+                      hitSlop={8}
+                      style={s.watch}>
+                      <Ionicons name="play" size={14} color={colors.white} />
+                      <T weight="bold" style={{ color: colors.white, fontSize: 12 }}>
+                        Swing
+                      </T>
+                    </Pressable>
+                  ) : (
+                    <T weight="bold" style={{ color: colors.green, fontSize: 12 }}>
+                      Saved
+                    </T>
+                  )}
                 </View>
               ))
             ) : (
@@ -172,6 +203,8 @@ const s = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   count: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 18, backgroundColor: colors.chip },
   putts: { minHeight: 62, flexDirection: 'row', alignItems: 'center', marginTop: 12, paddingLeft: 14, paddingRight: 12, borderWidth: 1, borderColor: colors.line, borderRadius: 16, backgroundColor: colors.white },
+  pending: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, padding: 12, borderRadius: 14, backgroundColor: colors.chip },
+  watch: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 12, backgroundColor: colors.green },
   step: { width: 38, height: 38, borderRadius: 11, backgroundColor: '#edf1ed', alignItems: 'center', justifyContent: 'center' },
   video: { width: 58, minHeight: 56, borderRadius: 16, borderWidth: 1, borderColor: colors.green, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
   list: { marginTop: 16, borderRadius: 20, backgroundColor: colors.white, paddingHorizontal: 15, ...shadow },

@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import { Button, confirm, HoleArt, ScoreTable, Sheet, T } from '@/components/ui'
+import { HoleMap } from '@/components/HoleMap'
+import { Button, confirm, ScoreTable, Sheet, T } from '@/components/ui'
 import { elapsed, holeResult, relText } from '@/lib/golf'
 import { useApp } from '@/state/app-state'
 import { colors, shadow } from '@/theme'
@@ -30,7 +31,10 @@ export default function Scoring() {
 
   const h = active.score[hole]
   const last = active.score.length - 1
-  const yards = courses.find((c) => c._id === active.courseId)?.holes[hole]?.yards
+  const course = courses.find((c) => c._id === active.courseId)
+  const yards = course?.holes[hole]?.yards
+  // GeoJSON is [lng, lat]: where the map looks before there's a GPS fix or a pin
+  const courseSpot = course ? { lat: course.location.coordinates[1], lng: course.location.coordinates[0] } : undefined
   const played = active.score.filter((x) => x.strokes != null)
   const rel = played.reduce((t, x) => t + (x.strokes ?? 0) - x.par, 0)
   const shotsHere = h.shots.length
@@ -131,17 +135,18 @@ export default function Scoring() {
         </View>
       </View>
 
-      {/* PLACEHOLDER hole map. Later: the real hole from OpenStreetMap. */}
-      <View style={s.preview}>
-        <HoleArt style={StyleSheet.absoluteFill} />
-        <View style={s.previewLabel}>
+      {/* Live map: you, and a pin where each shot on this hole finished */}
+      <HoleMap shots={h.shots} fallback={courseSpot} style={s.preview}>
+        <View style={s.previewLabel} pointerEvents="none">
           <T weight="bold" style={{ color: colors.white, fontSize: 12 }}>
             Hole {hole + 1} · Par {h.par}
             {yards ? ` · ${yards} yds` : ''}
           </T>
-          <T style={{ color: '#cedcd3', fontSize: 12 }}>Hole map coming soon</T>
+          <T style={{ color: '#cedcd3', fontSize: 12 }}>
+            {h.shots.some((x) => x.location) ? 'Pins show where each shot finished' : 'Log shots at your ball to pin them'}
+          </T>
         </View>
-      </View>
+      </HoleMap>
 
       <View style={s.actions}>
         <Button

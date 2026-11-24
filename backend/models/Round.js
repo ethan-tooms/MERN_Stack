@@ -47,6 +47,7 @@ const shotSchema = new mongoose.Schema(
             default: null
         },
         videoUrl: { type: String, trim: true, default: null }, // URL only, never the file itself
+        videoBytes: { type: Number, default: null }, // file size, for each user's storage limit
         loggedAt: { type: Date, default: Date.now }
     }
 );
