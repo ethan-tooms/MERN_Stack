@@ -29,7 +29,7 @@ export function CourseDetailPage() {
 
   return (
     <div className="space-y-4">
-      <Link to="/courses" className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-500 hover:text-ink-900">
+      <Link to="/courses" className="font-board inline-flex items-center gap-1.5 text-[15px] font-extrabold tracking-[0.08em] text-cream/75 uppercase hover:text-cream">
         <ArrowLeft className="size-4" /> All courses
       </Link>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -37,7 +37,7 @@ export function CourseDetailPage() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <Eyebrow>{[course.city, course.state].filter(Boolean).join(', ')}</Eyebrow>
-              <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-ink-900">{course.name}</h1>
+              <h1 className="mt-1 font-board text-4xl leading-none font-black text-ink-900 uppercase">{course.name}</h1>
               {course.address && <p className="mt-1 text-sm text-ink-500">{course.address}</p>}
             </div>
             <Link to={`/play/${course.id}`} className={btnPrimary}>
@@ -51,11 +51,11 @@ export function CourseDetailPage() {
             <StatTile label={course.slope ? 'Rating / Slope' : 'Rating'} value={course.rating ? `${course.rating.toFixed(1)}${course.slope ? ` / ${course.slope}` : ''}` : '–'} />
           </div>
 
-          <h2 className="mt-8 text-lg font-bold text-ink-900">Hole by hole</h2>
+          <h2 className="mt-8 font-board text-[22px] font-black text-ink-900 uppercase">Hole by hole</h2>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[420px] text-left text-[15px]">
               <thead className="text-[11px] font-semibold tracking-wider text-ink-400 uppercase">
-                <tr className="border-b border-black/[0.07]">
+                <tr className="border-b border-line">
                   <th className="py-2 font-semibold">Hole</th>
                   <th className="font-semibold">Par</th>
                   {hasYards && <th className="font-semibold">Yards</th>}
@@ -64,7 +64,7 @@ export function CourseDetailPage() {
               </thead>
               <tbody>
                 {course.holes.map((h) => (
-                  <tr key={h.number} className="border-b border-black/[0.05] last:border-0">
+                  <tr key={h.number} className="border-b border-line last:border-0">
                     <td className="py-2.5 font-bold text-ink-900">{h.number}</td>
                     <td className="text-ink-700">{h.par}</td>
                     {hasYards && <td className="text-ink-700 tabular-nums">{h.yards ?? '–'}</td>}
@@ -81,16 +81,16 @@ export function CourseDetailPage() {
             <CourseMap className="h-[240px]" courses={[course]} center={course} showUser={false} selectedId={course.id} />
           </Card>
           <Card>
-            <h2 className="text-lg font-bold text-ink-900">Your rounds here</h2>
+            <h2 className="font-board text-[22px] font-black text-ink-900 uppercase">Your rounds here</h2>
             {mine.length ? (
               <>
                 <p className="mt-1 text-sm text-ink-500">
                   Best score: <span className="font-bold text-pine-600">{best}</span>
                 </p>
-                <ul className="mt-3 divide-y divide-black/[0.06]">
+                <ul className="mt-3 divide-y divide-line">
                   {mine.map((r) => (
                     <li key={r.id}>
-                      <Link to={`/rounds/${r.id}`} className="-mx-2 flex justify-between rounded-lg px-2 py-2.5 hover:bg-mint-50">
+                      <Link to={`/rounds/${r.id}`} className="-mx-2 flex justify-between rounded-lg px-2 py-2.5 hover:bg-mint-100">
                         <span className="text-ink-700">{formatDate(r.date, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
                         <span className="tabular-nums">
                           <span className="font-bold text-ink-900">{roundTotal(r)}</span>{' '}

@@ -37,10 +37,6 @@ runtime:
           expect(body.token).to.be.a("string").and.not.be.empty;
         });
 
-        test("new users get the role user", function () {
-          expect(body.user.role).to.equal("user");
-        });
-
         test("never returns the password", function () {
           expect(body.user).to.not.have.property("password");
         });

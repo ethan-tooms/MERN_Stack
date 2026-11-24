@@ -12,10 +12,10 @@ info:
     **Errors:** every error response is `{ "error": "message" }` with a real status code.
   version: 1.0.0
 servers:
+  - url: https://pinpointgolf.duckdns.org
+    description: Production
   - url: http://localhost:5000
     description: Local development
-  - url: https://mern.pinpointgolf.xyz
-    description: Production
 
 tags:
   - name: Health
@@ -24,6 +24,10 @@ tags:
     description: The logged-in user's own profile. Needs a token.
   - name: Courses
     description: Golf courses. Public, no token needed.
+  - name: Rounds
+    description: |
+      The logged-in user's rounds. Every route needs a token. A round that isn't
+      yours returns 404 (not 403), so round ids can't be probed.
 
 paths:
   /api/health:
@@ -48,8 +52,11 @@ paths:
       summary: Register a new user
       description: |
         Creates a user and returns a token, so the user is logged in right away.
-        The password is stored as a bcrypt hash. Every new user gets the role `user`;
-        a `role` sent in the body is ignored.
+        The password is stored as a bcrypt hash. Every new user gets the role `user`
+        (a `role` sent in the body is ignored) and the default bag of 13 clubs.
+
+        `email` and `phone` are optional. When sent, `email` must contain `@`, and
+        `phone` must have 10 digits in any format; it is saved as `(xxx) xxx-xxxx`.
       requestBody:
         required: true
         content:
@@ -71,15 +78,26 @@ paths:
                     type: string
                     example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
                   user:
-                    $ref: '#/components/schemas/User'
+                    $ref: '#/components/schemas/Profile'
         '400':
-          description: Login or password missing
+          description: A required field is missing, or the email or phone is invalid
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: Login and password are required
+              examples:
+                missing:
+                  summary: login or password missing
+                  value:
+                    error: Login and password are required
+                email:
+                  summary: email without @
+                  value:
+                    error: Please enter a valid email. (e.g., janedoe@gmail.com)
+                phone:
+                  summary: phone is not 10 digits
+                  value:
+                    error: Please enter a 10-digit phone number.
         '409':
           description: Login already taken
           content:
@@ -117,7 +135,7 @@ paths:
                     type: string
                     example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
                   user:
-                    $ref: '#/components/schemas/LoginUser'
+                    $ref: '#/components/schemas/Profile'
         '400':
           description: Login or password missing
           content:
@@ -175,8 +193,15 @@ paths:
       summary: Update my profile
       description: |
         Partial update: send only the fields to change; the others stay as they are.
-        Only `firstName`, `lastName`, `email` and `phone` can be changed here.
+        Only `firstName`, `lastName`, `email`, `phone` and `bag` can be changed here.
         Anything else in the body (like `role`, `login` or `password`) is ignored.
+
+        Checks:
+        - `email` must contain `@`
+        - `phone` must have 10 digits in any format, saved as `(xxx) xxx-xxxx`; `""` removes it
+        - `bag` must be 1 to 14 different clubs from the list in the `Club` schema
+
+        If any check fails, nothing is saved.
       security:
         - bearerAuth: []
       requestBody:
@@ -199,7 +224,28 @@ paths:
                   user:
                     $ref: '#/components/schemas/Profile'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          description: A field is invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                bag:
+                  summary: bad bag
+                  value:
+                    error: Your bag needs 1 to 14 different clubs from the list.
+                email:
+                  summary: email without @
+                  value:
+                    error: Please enter a valid email. (e.g., janedoe@gmail.com)
+                phone:
+                  summary: phone is not 10 digits
+                  value:
+                    error: Please enter a 10-digit phone number.
+                type:
+                  summary: wrong type or invalid JSON
+                  value:
+                    error: Some of the information sent is invalid.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -216,21 +262,11 @@ paths:
   /api/courses:
     get:
       tags: [Courses]
-      summary: List courses
-      description: |
-        Every course, sorted A to Z by name. Add `search` to only get courses whose
-        name or address contains that text (case-insensitive), for example a city.
-      parameters:
-        - name: search
-          in: query
-          required: false
-          description: Text to look for in the course name or address
-          schema:
-            type: string
-            example: winter
+      summary: List all courses
+      description: Every course, sorted A to Z by name. To search, use `/api/courses/search`.
       responses:
         '200':
-          description: The courses (an empty array if none match)
+          description: The courses (an empty array if there are none)
           content:
             application/json:
               schema:
@@ -243,10 +279,10 @@ paths:
   /api/courses/nearby:
     get:
       tags: [Courses]
-      summary: Courses near a location
+      summary: The 10 nearest courses
       description: |
-        Courses within `maxDistance` meters of the point, closest first.
-        The app gets `lat` and `lng` from the device's location.
+        Up to 10 courses within `maxDistance` meters of the point, closest first,
+        each with `distanceMeters`. The app gets `lat` and `lng` from the device's location.
       parameters:
         - name: lat
           in: query
@@ -272,13 +308,13 @@ paths:
             example: 80000
       responses:
         '200':
-          description: The courses, closest first
+          description: Up to 10 courses, closest first
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Course'
+                  $ref: '#/components/schemas/CourseWithDistance'
         '400':
           description: lat or lng is missing, empty or not a number
           content:
@@ -294,6 +330,57 @@ paths:
                   summary: lat or lng not a number
                   value:
                     error: We couldn't read your location. Please try again.
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/courses/search:
+    get:
+      tags: [Courses]
+      summary: Search courses by name
+      description: |
+        Up to 10 courses whose name contains `q` (case-insensitive, part of a word works).
+        With `lat` and `lng`: only courses within about 100 km (60 miles), closest first,
+        each with `distanceMeters`. Without them (or if they aren't valid numbers): A to Z.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Part of the course name, at least 2 characters
+          schema:
+            type: string
+            minLength: 2
+            example: tw
+        - name: lat
+          in: query
+          required: false
+          description: Latitude, to sort by distance
+          schema:
+            type: number
+            example: 28.6024
+        - name: lng
+          in: query
+          required: false
+          description: Longitude, to sort by distance
+          schema:
+            type: number
+            example: -81.2001
+      responses:
+        '200':
+          description: Up to 10 matching courses (an empty array if none match)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CourseWithDistance'
+        '400':
+          description: q is missing or shorter than 2 characters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Type at least 2 letters to search.
         '500':
           $ref: '#/components/responses/ServerError'
 
@@ -335,6 +422,350 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
 
+  /api/rounds:
+    get:
+      tags: [Rounds]
+      summary: List my rounds
+      description: |
+        The logged-in user's rounds, newest first (by `startedAt`), with the full `score[]`
+        (strokes, putts, par and shots). The apps calculate stats from this list.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Only rounds with this status. The mobile app always asks for `completed`.
+          schema:
+            type: string
+            enum: [not-started, in-progress, completed]
+      responses:
+        '200':
+          description: The rounds (an empty array if there are none)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Round'
+        '400':
+          description: status is not one of the allowed values
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: That status filter is not valid.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      tags: [Rounds]
+      summary: Start a round (or save a finished one)
+      description: |
+        Two ways to call it:
+
+        - **Mobile, start a round:** send only `courseId`. Returns a new round with
+          `status: in-progress`, `startedAt` = now, and one empty entry in `score[]` per hole
+          of the course (par filled in, `strokes`/`putts` null, no shots).
+        - **Web, save a whole finished round:** also send `score[]` (and optionally `date`
+          and `status`). It's saved as given and the totals are calculated.
+
+        `userId` always comes from the token, never from the body. `courseName` and
+        `totalPar` are copied from the course.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/RoundStart'
+                - $ref: '#/components/schemas/RoundFinished'
+            examples:
+              mobile:
+                summary: Mobile, start a round
+                value:
+                  courseId: 6af1fb536c4c58e1680855c7
+              web:
+                summary: Web, a finished round
+                value:
+                  courseId: 6af1fb536c4c58e1680855c7
+                  date: '2026-11-12T14:02:00.000Z'
+                  status: completed
+                  score:
+                    - { holeNumber: 1, par: 4, strokes: 5, putts: 2 }
+                    - { holeNumber: 2, par: 3, strokes: 3, putts: 1 }
+      responses:
+        '201':
+          description: The new round
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Round'
+        '400':
+          description: Bad course id, bad hole data, or a course with no holes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                courseId:
+                  summary: courseId missing or invalid
+                  value:
+                    error: A valid course is required to start a round.
+                noHoles:
+                  summary: the course has no holes yet
+                  value:
+                    error: This course does not have any holes loaded yet.
+                hole:
+                  summary: a hole without a number or par (web)
+                  value:
+                    error: Each hole needs a hole number and a par.
+                duplicate:
+                  summary: the same hole twice (web)
+                  value:
+                    error: Each hole number can only appear once.
+                date:
+                  summary: date is not a date (web)
+                  value:
+                    error: The round date is not valid.
+                noScore:
+                  summary: completed round with no hole scored (web)
+                  value:
+                    error: Score at least one hole before ending the round.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No course with this id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Course not found.
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/rounds/{id}:
+    parameters:
+      - $ref: '#/components/parameters/RoundId'
+    get:
+      tags: [Rounds]
+      summary: Get one of my rounds
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The round
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Round'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/RoundNotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    patch:
+      tags: [Rounds]
+      summary: Finish a round
+      description: |
+        Sets `status: completed` and `finishedAt` = now, and recalculates the totals.
+        Finishing an already finished round is harmless: the original finish time is kept.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [completed]
+            example:
+              status: completed
+      responses:
+        '200':
+          description: The finished round
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Round'
+        '400':
+          description: Body isn't { status completed }, or no hole has been scored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                body:
+                  summary: wrong body
+                  value:
+                    error: "Only { status: 'completed' } can be sent to end a round."
+                noScore:
+                  summary: nothing scored yet (the app deletes the round instead)
+                  value:
+                    error: Score at least one hole before ending the round.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/RoundNotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      tags: [Rounds]
+      summary: Delete a round
+      description: Used by Discard round, leaving from hole 1, and Delete on the round detail page.
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Deleted, no body
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/RoundNotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/rounds/{id}/holes/{holeNumber}:
+    parameters:
+      - $ref: '#/components/parameters/RoundId'
+      - $ref: '#/components/parameters/HoleNumber'
+    put:
+      tags: [Rounds]
+      summary: Save a hole's score
+      description: |
+        Sets the hole's `strokes` and `putts` (strokes = shots logged + putts) and
+        recalculates `totalStrokes`, `totalPutts` and `holesPlayed`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [strokes, putts]
+              properties:
+                strokes:
+                  type: integer
+                  minimum: 1
+                  maximum: 15
+                  example: 5
+                putts:
+                  type: integer
+                  minimum: 0
+                  description: From 0 up to strokes
+                  example: 2
+      responses:
+        '200':
+          description: The updated round
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Round'
+        '400':
+          description: Hole not on the course, or strokes / putts out of range
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                hole:
+                  summary: hole not on this course
+                  value:
+                    error: That hole is not on this course.
+                strokes:
+                  summary: strokes not 1 to 15
+                  value:
+                    error: Strokes must be a whole number from 1 to 15.
+                putts:
+                  summary: putts not 0 to strokes
+                  value:
+                    error: Putts must be a whole number from 0 to the number of strokes.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/RoundNotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/rounds/{id}/holes/{holeNumber}/shots:
+    parameters:
+      - $ref: '#/components/parameters/RoundId'
+      - $ref: '#/components/parameters/HoleNumber'
+    post:
+      tags: [Rounds]
+      summary: Log a shot
+      description: |
+        Adds a shot to the hole. `shotNumber` = shots already on the hole + 1.
+        `location` is where the shot finished (the golfer logs it at the ball); it's
+        optional, for when the phone's location is off.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [club, result]
+              properties:
+                club:
+                  $ref: '#/components/schemas/Club'
+                result:
+                  $ref: '#/components/schemas/ShotResult'
+                location:
+                  $ref: '#/components/schemas/ShotLocation'
+            example:
+              club: Driver
+              result: Draw
+              location: { lat: 28.5862, lng: -81.3871, accuracy: 7 }
+      responses:
+        '201':
+          description: The new shot (not the whole round)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shot'
+        '400':
+          description: Hole not on the course, or a bad club, result or location
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                hole:
+                  summary: hole not on this course
+                  value:
+                    error: That hole is not on this course.
+                club:
+                  summary: club missing or not on the list
+                  value:
+                    error: Pick a club for this shot.
+                result:
+                  summary: result missing or not on the list
+                  value:
+                    error: 'Pick how the shot went: Pure, Fade, Draw, Fat, Thin.'
+                location:
+                  summary: lat / lng out of range or not numbers
+                  value:
+                    error: The shot location is not valid.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/RoundNotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -342,7 +773,34 @@ components:
       scheme: bearer
       bearerFormat: JWT
 
+  parameters:
+    RoundId:
+      name: id
+      in: path
+      required: true
+      description: The round's _id
+      schema:
+        type: string
+        example: 6740a1c2a1b2c3d4e5f67890
+    HoleNumber:
+      name: holeNumber
+      in: path
+      required: true
+      description: The hole number (1, 2, ...)
+      schema:
+        type: integer
+        minimum: 1
+        example: 1
+
   responses:
+    RoundNotFound:
+      description: No round with this id belongs to you (also for an invalid id)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Round not found.
     ServerError:
       description: Unexpected server error
       content:
@@ -395,6 +853,10 @@ components:
         email:
           type: string
           example: john@example.com
+        phone:
+          type: string
+          description: Optional. Any format with 10 digits; saved as (xxx) xxx-xxxx
+          example: '4075550100'
 
     LoginRequest:
       type: object
@@ -407,27 +869,6 @@ components:
           type: string
           format: password
           example: COP4331
-
-    User:
-      type: object
-      description: A user as returned by the API. The password is never included.
-      properties:
-        _id:
-          type: string
-          example: 6730f1c2a1b2c3d4e5f67890
-        firstName:
-          type: string
-        lastName:
-          type: string
-        login:
-          type: string
-        email:
-          type: string
-        phone:
-          type: string
-        role:
-          type: string
-          example: user
 
     Profile:
       type: object
@@ -450,7 +891,14 @@ components:
           example: cs@ucf.edu
         phone:
           type: string
-          example: 407-555-0100
+          description: Always (xxx) xxx-xxxx, or empty
+          example: (407) 555-0100
+        bag:
+          type: array
+          description: The user's clubs, in bag order
+          items:
+            $ref: '#/components/schemas/Club'
+          example: [Driver, 3W, 5W, 4H, 5i, 6i, 7i, 8i, 9i, PW, GW, SW, LW]
 
     ProfileUpdate:
       type: object
@@ -466,7 +914,21 @@ components:
           example: new@example.com
         phone:
           type: string
+          description: 10 digits in any format, or "" to remove it
           example: 407-555-0100
+        bag:
+          type: array
+          description: 1 to 14 different clubs
+          minItems: 1
+          maxItems: 14
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Club'
+          example: [Driver, 7i, PW, SW]
+
+    Club:
+      type: string
+      enum: [Driver, 3W, 5W, 7W, 3H, 4H, 5H, 3i, 4i, 5i, 6i, 7i, 8i, 9i, PW, GW, SW, LW]
 
     Hole:
       type: object
@@ -517,17 +979,178 @@ components:
           items:
             $ref: '#/components/schemas/Hole'
 
-    LoginUser:
+    CourseWithDistance:
+      description: A course plus its distance from the location sent
+      allOf:
+        - $ref: '#/components/schemas/Course'
+        - type: object
+          properties:
+            distanceMeters:
+              type: integer
+              description: Distance from the lat / lng sent, in whole meters. Only when a location was sent.
+              example: 6412
+
+    ShotResult:
+      type: string
+      enum: [Pure, Fade, Draw, Fat, Thin]
+
+    ShotLocation:
+      type: object
+      description: Where the shot finished
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+          example: 28.5862
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+          example: -81.3871
+        accuracy:
+          type: number
+          minimum: 0
+          description: GPS accuracy in meters
+          example: 7
+
+    Shot:
       type: object
       properties:
-        id:
+        _id:
           type: string
-          example: 6730f1c2a1b2c3d4e5f67890
-        login:
+          example: 6740a2c2a1b2c3d4e5f67890
+        shotNumber:
+          type: integer
+          example: 1
+        club:
+          $ref: '#/components/schemas/Club'
+        result:
+          $ref: '#/components/schemas/ShotResult'
+        location:
+          allOf:
+            - $ref: '#/components/schemas/ShotLocation'
+          nullable: true
+        videoUrl:
           type: string
-        firstName:
+          nullable: true
+          description: URL of the swing video (upload not built yet)
+          example: null
+        loggedAt:
           type: string
-        lastName:
+          format: date-time
+
+    HoleScore:
+      type: object
+      properties:
+        holeNumber:
+          type: integer
+          example: 1
+        par:
+          type: integer
+          example: 4
+        parEstimated:
+          type: boolean
+          description: true when the course had no par for this hole (starts at 4)
+        strokes:
+          type: integer
+          nullable: true
+          description: null until the hole is saved
+          example: 5
+        putts:
+          type: integer
+          nullable: true
+          example: 2
+        shots:
+          type: array
+          items:
+            $ref: '#/components/schemas/Shot'
+
+    Round:
+      type: object
+      properties:
+        _id:
           type: string
-        email:
+          example: 6740a1c2a1b2c3d4e5f67890
+        userId:
           type: string
+        courseId:
+          type: string
+        courseName:
+          type: string
+          example: Twin Rivers Golf Club
+        status:
+          type: string
+          enum: [not-started, in-progress, completed]
+        date:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        totalStrokes:
+          type: integer
+          description: Only counts holes with strokes saved
+          example: 9
+        totalPutts:
+          type: integer
+          example: 3
+        totalPar:
+          type: integer
+          description: Par of every hole on the course
+          example: 72
+        holesPlayed:
+          type: integer
+          example: 2
+        score:
+          type: array
+          items:
+            $ref: '#/components/schemas/HoleScore'
+
+    RoundStart:
+      type: object
+      description: Mobile, start a round
+      required: [courseId]
+      properties:
+        courseId:
+          type: string
+          example: 6af1fb536c4c58e1680855c7
+
+    RoundFinished:
+      type: object
+      description: Web, save a whole round that was already played
+      required: [courseId, score]
+      properties:
+        courseId:
+          type: string
+        date:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [in-progress, completed]
+          description: Default completed
+        score:
+          type: array
+          items:
+            type: object
+            required: [holeNumber, par]
+            properties:
+              holeNumber:
+                type: integer
+                minimum: 1
+              par:
+                type: integer
+                minimum: 1
+              strokes:
+                type: integer
+                minimum: 1
+                maximum: 15
+              putts:
+                type: integer
+                minimum: 0

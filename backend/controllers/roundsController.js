@@ -1,56 +1,326 @@
+const mongoose = require('mongoose');
 const { Round, Course } = require('../models');
 
-// Handlers for /api/rounds. Each one is a stub that answers 501 until it is built.
-// The full request / response for each is in docs/API_REQUESTS.md (numbers match).
-// Rules for all of them:
-//   - The user is req.user.id (from the token). Only ever read or change that user's rounds.
-//   - A round that isn't theirs (or a bad id) is 404 { error: 'Round not found.' }.
-//   - Errors are { error: 'Message for people' }. Thrown errors go to middleware/errorHandler.js.
+// ---------------------------- Helpers ---------------------------------------
 
-const notBuilt = (res) => res.status(501).json({ error: 'Not implemented yet.' });
+const isInt = Number.isInteger;
 
-// #13 GET /api/rounds?status=completed
-// 200 Round[] for the user, newest first (startedAt descending), including score[] with
-// strokes, putts, par and shots (the phone calculates Stats from them).
-exports.listRounds = async (req, res) => notBuilt(res);
+const roundNotFound = (res) => res.status(404).json({ error: 'Round not found.' });
 
-// #8 POST /api/rounds  { courseId }
-// 201 new Round: status 'in-progress', startedAt now, courseName + totalPar copied from the
-// course, score[] = one entry per course hole { holeNumber, par, strokes: null, putts: null, shots: [] }.
+async function findOwnedRound(req) {
+
+    const { id } = req.params;
+
+    if (!mongoose.isObjectIdOrHexString(id)) {
+
+        return null;
+
+    }
+
+    return Round.findOne({ _id: id, userId: req.user.id });
+
+}
+
+function parseHoleNumber(value) {
+
+    return /^\d+$/.test(value) && Number(value) >= 1 ? Number(value) : null;
+
+}
+
+function recalcTotals(round) {
+
+    const played = round.score.filter((h) => h.strokes != null);
+
+    round.holesPlayed = played.length;
+    round.totalStrokes = played.reduce((sum, h) => sum + h.strokes, 0);
+    round.totalPutts = played.reduce((sum, h) => sum + (h.putts ?? 0), 0);
+    round.totalPar = round.score.reduce((sum, h) => sum + (h.par ?? 0), 0);
+
+}
+
+function strokesPuttsError(strokes, putts) {
+
+    if (!isInt(strokes) || strokes < 1 || strokes > 15) {
+
+        return 'Strokes must be a whole number from 1 to 15.';
+
+    }
+    if (!isInt(putts) || putts < 0 || putts > strokes) {
+
+        return 'Putts must be a whole number from 0 to the number of strokes.';
+
+    }
+    return null;
+
+}
+
+const NO_HOLE_SCORED = 'Score at least one hole before ending the round.';
+
+// ---------------------------- Handlers --------------------------------------
+
+// GET /api/rounds?status=completed
+// 200 Round[] for the user, newest first, including score[] with
+// strokes, putts, par and shots.
+exports.listRounds = async (req, res) => {
+
+    const filter = { userId: req.user.id };
+
+    if (req.query.status !== undefined) {
+
+        if (!Round.schema.path('status').enumValues.includes(req.query.status)) {
+
+            return res.status(400).json({ error: 'That status filter is not valid.' });
+
+        }
+
+        filter.status = req.query.status;
+
+    }
+
+    const rounds = await Round.find(filter).sort({ startedAt: -1 });
+
+    return res.status(200).json(rounds);
+
+};
+
+// POST /api/rounds  { courseId }
+// 201 new Round: status 'in-progress', startedAt now, courseName + totalPar copied from the course, 
+// score[] = one entry per course hole { holeNumber, par, strokes: null, putts: null, shots: [] }.
 // 400 bad courseId, 404 'Course not found.'
 // Also accept the web app's body (a finished round with score[]): save it as given + totals.
-exports.startRound = async (req, res) => notBuilt(res);
+exports.startRound = async (req, res) => {
 
-// #14 GET /api/rounds/:id
-// 200 Round, 404 'Round not found.'
-exports.getRound = async (req, res) => notBuilt(res);
+    const body = req.body ?? {};
 
-// #11 PATCH /api/rounds/:id  { status: 'completed' }
+    if (!mongoose.isObjectIdOrHexString(body.courseId)) {
+
+        return res.status(400).json({ error: 'A valid course is required to start a round.' });
+
+    }
+
+    const course = await Course.findById(body.courseId);
+
+    if (!course) {
+
+        return res.status(404).json({ error: 'Course not found.' });
+
+    }
+
+    // userId always comes from the token, never from the body.
+    const round = new Round({
+
+        userId: req.user.id,
+        courseId: course._id,
+        courseName: course.courseName
+
+    });
+
+    if (Array.isArray(body.score) && body.score.length > 0) {
+
+        // --- Web app: a whole round that is already played ---
+        const date = body.date ? new Date(body.date) : new Date();
+
+        if (Number.isNaN(date.getTime())) {
+
+            return res.status(400).json({ error: 'The round date is not valid.' });
+
+        }
+
+        const seen = new Set();
+        const score = [];
+
+        for (const h of body.score) {
+
+            if (!h || !isInt(h.holeNumber) || h.holeNumber < 1 || !isInt(h.par) || h.par < 1) {
+
+                return res.status(400).json({ error: 'Each hole needs a hole number and a par.' });
+
+            }
+
+            if (seen.has(h.holeNumber)) {
+
+                return res.status(400).json({ error: 'Each hole number can only appear once.' });
+
+            }
+            seen.add(h.holeNumber);
+
+            const hasStrokes = h.strokes !== undefined && h.strokes !== null;
+
+            if (hasStrokes) {
+
+                const problem = strokesPuttsError(h.strokes, h.putts ?? 0);
+                if (problem) return res.status(400).json({ error: problem });
+
+            }
+            score.push({
+
+                holeNumber: h.holeNumber,
+                par: h.par,
+                strokes: hasStrokes ? h.strokes : null,
+                putts: hasStrokes ? (h.putts ?? 0) : null,
+                shots: []
+
+            });
+        }
+
+        score.sort((a, b) => a.holeNumber - b.holeNumber);
+
+        const completed = body.status !== 'in-progress';
+
+        if (completed && !score.some((h) => h.strokes !== null)) {
+
+            return res.status(400).json({ error: NO_HOLE_SCORED });
+
+        }
+
+        round.score = score;
+        round.status = completed ? 'completed' : 'in-progress';
+        round.date = date;
+        round.startedAt = date;
+        round.finishedAt = completed ? date : null;
+
+    } else {
+
+        // --- Phone: a fresh round, one empty entry per course hole ---
+        // TODO: when courses come from OpenStreetMap, load the holes here first if
+        // course.holesStatus is 'not-loaded' (same as GET /api/courses/:id).
+        const holes = [...(course.holes ?? [])].sort((a, b) => a.number - b.number);
+
+        if (holes.length === 0) {
+
+            return res.status(400).json({ error: 'This course does not have any holes loaded yet.' });
+
+        }
+
+        const now = new Date();
+        round.status = 'in-progress';
+        round.startedAt = now;
+        round.date = now;
+
+        round.score = holes.map((h) => ({
+            holeNumber: h.number,
+            par: h.par ?? 4,
+            // Holes with no par start at 4 and are flagged so the app can let the user fix it.
+            ...(h.par == null && { parEstimated: true }),
+            strokes: null,
+            putts: null,
+            shots: []
+        }));
+    }
+
+    recalcTotals(round);
+    await round.save();
+    return res.status(201).json(round);
+
+};
+
+exports.getRound = async (req, res) => {
+    const round = await findOwnedRound(req);
+    if (!round) return roundNotFound(res);
+    return res.status(200).json(round);
+};
+
+// PATCH /api/rounds/:id  { status: 'completed' }
 // 200 Round with status 'completed', finishedAt now, totals recalculated.
-// 400 'Score at least one hole before ending the round.' if no hole has strokes.
-exports.finishRound = async (req, res) => notBuilt(res);
+// 400 'Score at least one hole before ending the round.' if no hole has strokes
+exports.finishRound = async (req, res) => {
+    const round = await findOwnedRound(req);
+    if (!round) return roundNotFound(res);
 
-// #12 DELETE /api/rounds/:id
+    if (req.body?.status !== 'completed') {
+        return res.status(400).json({ error: "Only { status: 'completed' } can be sent to end a round." });
+    }
+    if (!round.score.some((h) => h.strokes != null)) {
+        return res.status(400).json({ error: NO_HOLE_SCORED });
+    }
+
+    // Ending a round twice is harmless: keep the original finish time.
+    if (round.status !== 'completed') {
+        round.status = 'completed';
+        round.finishedAt = new Date();
+    }
+    recalcTotals(round);
+    await round.save();
+    return res.status(200).json(round);
+};
+
+// DELETE /api/rounds/:id
 // 204 no body, 404 'Round not found.' (later: also delete its uploaded videos)
-exports.deleteRound = async (req, res) => notBuilt(res);
+exports.deleteRound = async (req, res) => {
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) return roundNotFound(res);
 
-// #9 PUT /api/rounds/:id/holes/:holeNumber  { strokes, putts }
+    const deleted = await Round.findOneAndDelete({ _id: req.params.id, userId: req.user.id });
+    if (!deleted) return roundNotFound(res);
+    return res.status(204).end();
+};
+
+// PUT /api/rounds/:id/holes/:holeNumber  { strokes, putts }
 // 200 updated Round (totalStrokes, totalPutts, holesPlayed recalculated).
 // 400 strokes not 1-15, putts not 0..strokes, or holeNumber not on the course.
-exports.saveHole = async (req, res) => notBuilt(res);
+exports.saveHole = async (req, res) => {
+    const round = await findOwnedRound(req);
+    if (!round) return roundNotFound(res);
 
-// #10 POST /api/rounds/:id/holes/:holeNumber/shots  { club, result, location? }
+    const holeNumber = parseHoleNumber(req.params.holeNumber);
+    const hole = round.score.find((h) => h.holeNumber === holeNumber);
+    if (!hole) {
+        return res.status(400).json({ error: 'That hole is not on this course.' });
+    }
+
+    const { strokes, putts } = req.body ?? {};
+    const problem = strokesPuttsError(strokes, putts);
+    if (problem) return res.status(400).json({ error: problem });
+
+    hole.strokes = strokes;
+    hole.putts = putts;
+    recalcTotals(round);
+    await round.save();
+    return res.status(200).json(round);
+};
+
+// POST /api/rounds/:id/holes/:holeNumber/shots  { club, result, location? }
 // 201 { _id, shotNumber, club, result, location, videoUrl: null, loggedAt }
 // shotNumber = shots already on the hole + 1. result is Pure | Fade | Draw | Fat | Thin.
 // location { lat, lng, accuracy } is where the shot finished; it is optional.
-exports.logShot = async (req, res) => notBuilt(res);
+exports.logShot = async (req, res) => {
+    const round = await findOwnedRound(req);
+    if (!round) return roundNotFound(res);
 
-// #15 POST /api/rounds/:id/holes/:holeNumber/shots/:shotId/video  (multipart, field 'video')
-// Needs multer. Accept video/mp4 or video/quicktime up to 15 MB, store the file on disk or in
-// cloud storage (never in MongoDB), save its URL on the shot.
-// 200 { videoUrl }, 400 no file / wrong type, 404 round or shot not found, 413 too large.
-exports.uploadShotVideo = async (req, res) => notBuilt(res);
+    const holeNumber = parseHoleNumber(req.params.holeNumber);
+    const hole = round.score.find((h) => h.holeNumber === holeNumber);
+    if (!hole) {
+        return res.status(400).json({ error: 'That hole is not on this course.' });
+    }
 
-// Keep the models in scope for whoever builds the handlers above.
-void Round;
-void Course;
+    const { club, result, location } = req.body ?? {};
+    if (typeof club !== 'string' || !Round.CLUBS.includes(club)) {
+        return res.status(400).json({ error: 'Pick a club for this shot.' });
+    }
+    if (!Round.SHOT_RESULTS.includes(result)) {
+        return res.status(400).json({ error: `Pick how the shot went: ${Round.SHOT_RESULTS.join(', ')}.` });
+    }
+
+    let shotLocation = null;
+    if (location !== undefined && location !== null) {
+        const { lat, lng, accuracy } = location;
+        const valid =
+            Number.isFinite(lat) && lat >= -90 && lat <= 90 &&
+            Number.isFinite(lng) && lng >= -180 && lng <= 180 &&
+            (accuracy === undefined || (Number.isFinite(accuracy) && accuracy >= 0));
+        if (!valid) {
+            return res.status(400).json({ error: 'The shot location is not valid.' });
+        }
+        shotLocation = { lat, lng, ...(accuracy !== undefined && { accuracy }) };
+    }
+
+    hole.shots.push({
+        shotNumber: hole.shots.length + 1,
+        club,
+        result,
+        location: shotLocation
+    });
+    await round.save();
+
+    return res.status(201).json(hole.shots[hole.shots.length - 1]);
+
+};

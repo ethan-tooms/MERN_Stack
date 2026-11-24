@@ -39,7 +39,7 @@ export function LoginPage() {
     <AuthLayout title="Welcome back" subtitle="Sign in to pick up where you left off on the course.">
       <form onSubmit={onSubmit} className="space-y-5" noValidate>
         {sessionExpired && !error && (
-          <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
             Your session expired. Sign in again to continue — any round in progress is saved on this device.
           </p>
         )}

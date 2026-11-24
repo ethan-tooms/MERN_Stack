@@ -9,6 +9,8 @@ interface Props {
   showPutts?: boolean
 }
 
+const cell = 'h-11 rounded-[3px] bg-tile shadow-[inset_0_-2px_0_rgba(0,0,0,0.1),0_1px_0_rgba(0,0,0,0.18)]'
+
 export function Scorecard({ pars, scores, current, onSelectHole, showPutts = false }: Props) {
   const nines =
     pars.length > 9
@@ -20,60 +22,66 @@ export function Scorecard({ pars, scores, current, onSelectHole, showPutts = fal
   const sum = (xs: (number | undefined)[]) => xs.reduce<number>((s, x) => s + (x ?? 0), 0)
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {nines.map(({ label, start, size }) => {
         const idx = Array.from({ length: size }, (_, i) => start + i)
         const played = idx.filter((i) => scores[i])
         return (
-          <div key={label} className="-mx-1 overflow-x-auto px-1">
-            <table className="w-full min-w-[560px] border-collapse text-center text-[15px]">
+          <div key={label} className="-mx-1 overflow-x-auto rounded-md bg-mint-100 px-2 py-2 ring-1 ring-line">
+            <table className="w-full min-w-[560px] border-separate border-spacing-[3px] text-center text-[15px]">
               <tbody>
-                <tr className="border-b border-black/[0.07]">
-                  <th className="w-20 py-2.5 text-left font-semibold text-ink-500">Hole</th>
+                <tr>
+                  <th className="font-board w-16 py-1 text-left text-[13px] font-extrabold tracking-[0.12em] text-pine-900 uppercase">Hole</th>
                   {idx.map((i) => (
-                    <td key={i} className="py-2">
+                    <td key={i} className="py-0.5">
                       {onSelectHole ? (
                         <button
                           type="button"
                           onClick={() => onSelectHole(i)}
-                          className={`inline-grid size-8 place-items-center rounded-full font-bold transition ${
-                            current === i ? 'bg-pine-600 text-white' : 'text-ink-900 hover:bg-mint-100'
+                          aria-label={`Go to hole ${i + 1}`}
+                          aria-current={current === i ? 'step' : undefined}
+                          className={`font-tile inline-grid size-9 place-items-center rounded-[3px] text-[17px] transition ${
+                            current === i ? 'bg-pine-900 text-cream' : 'text-pine-900 hover:bg-mint-200'
                           }`}
                         >
                           {i + 1}
                         </button>
                       ) : (
-                        <span className="font-bold text-ink-900">{i + 1}</span>
+                        <span className="font-tile text-[17px] text-pine-900">{i + 1}</span>
                       )}
                     </td>
                   ))}
-                  <td className="w-14 py-2 font-bold text-ink-900">{label}</td>
+                  <td className="font-board w-14 text-[13px] font-extrabold tracking-[0.12em] text-pine-900 uppercase">{label}</td>
                 </tr>
-                <tr className="border-b border-black/[0.07] text-ink-500">
-                  <th className="py-2.5 text-left font-semibold">Par</th>
+                <tr className="text-ink-500">
+                  <th className="font-board py-1 text-left text-[13px] font-extrabold tracking-[0.12em] uppercase">Par</th>
                   {idx.map((i) => (
-                    <td key={i}>{pars[i]}</td>
+                    <td key={i} className="font-tile text-[15px]">
+                      {pars[i]}
+                    </td>
                   ))}
-                  <td>{sum(idx.map((i) => pars[i]))}</td>
+                  <td className="font-tile text-[15px]">{sum(idx.map((i) => pars[i]))}</td>
                 </tr>
-                <tr className={showPutts ? 'border-b border-black/[0.07]' : 'border-b border-black/[0.07]'}>
-                  <th className="py-2.5 text-left font-semibold text-ink-500">Score</th>
+                <tr>
+                  <th className="font-board py-1 text-left text-[13px] font-extrabold tracking-[0.12em] text-ink-500 uppercase">Score</th>
                   {idx.map((i) => (
-                    <td key={i} className="py-1.5">
+                    <td key={i} className={`${cell} ${current === i ? 'ring-2 ring-pine-900' : ''}`}>
                       {scores[i] ? <ScoreMark strokes={scores[i]!.strokes} par={pars[i]} /> : null}
                     </td>
                   ))}
-                  <td className="font-bold text-ink-900">
+                  <td className={`${cell} font-tile bg-mint-50 text-[20px] text-ink-900`}>
                     {played.length ? sum(played.map((i) => scores[i]!.strokes)) : ''}
                   </td>
                 </tr>
                 {showPutts && (
                   <tr className="text-ink-500">
-                    <th className="py-2.5 text-left font-semibold">Putts</th>
+                    <th className="font-board py-1 text-left text-[13px] font-extrabold tracking-[0.12em] uppercase">Putts</th>
                     {idx.map((i) => (
-                      <td key={i}>{scores[i]?.putts ?? ''}</td>
+                      <td key={i} className="font-tile text-[15px]">
+                        {scores[i]?.putts ?? ''}
+                      </td>
                     ))}
-                    <td className="font-semibold">{played.length ? sum(played.map((i) => scores[i]!.putts)) : ''}</td>
+                    <td className="font-tile text-[15px]">{played.length ? sum(played.map((i) => scores[i]!.putts)) : ''}</td>
                   </tr>
                 )}
               </tbody>

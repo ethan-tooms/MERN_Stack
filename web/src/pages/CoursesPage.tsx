@@ -2,7 +2,7 @@ import { Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { CourseMap } from '../components/CourseMap'
-import { Card, Eyebrow, inputCls } from '../components/ui'
+import { Card, PageTitle, inputCls } from '../components/ui'
 import { coursePar, courseYards } from '../data/courses'
 import { useCourses, useRounds, useUserLocation } from '../hooks/useData'
 import { roundTotal } from '../lib/stats'
@@ -25,13 +25,13 @@ export function CoursesPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <Eyebrow>Course directory</Eyebrow>
-          <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-ink-900">Courses</h1>
+          <p className="font-board text-[15px] font-extrabold tracking-[0.12em] text-cream/75 uppercase">Course directory</p>
+          <PageTitle className="mt-1">Courses</PageTitle>
         </div>
         <label className="relative sm:w-80">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-ink-400" />
           <input
-            className={`${inputCls} rounded-full py-2.5 pl-10`}
+            className={`${inputCls} py-2.5 pl-10`}
             placeholder="Search by name or city"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -52,13 +52,13 @@ export function CoursesPage() {
               key={c.id}
               to={`/courses/${c.id}`}
               onMouseEnter={() => setSelected(c.id)}
-              className={`group flex flex-col rounded-2xl border bg-white p-5 transition hover:-translate-y-0.5 hover:shadow-lg hover:shadow-pine-900/5 ${
-                selected === c.id ? 'border-pine-500/40' : 'border-black/[0.06]'
+              className={`group flex flex-col rounded-lg border bg-board p-5 shadow-[0_2px_0_rgba(0,0,0,0.18)] transition hover:-translate-y-0.5 hover:shadow-[0_8px_20px_rgba(0,0,0,0.3)] ${
+                selected === c.id ? 'border-brass ring-2 ring-brass' : 'border-line'
               }`}
             >
               <p className="text-sm text-ink-500">{[c.city, c.state].filter(Boolean).join(', ')}</p>
-              <p className="mt-0.5 text-lg font-bold text-ink-900 group-hover:text-pine-700">{c.name}</p>
-              <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-black/[0.06] pt-4 text-center">
+              <p className="font-board mt-0.5 text-[22px] leading-tight font-black text-ink-900 uppercase group-hover:text-pine-600">{c.name}</p>
+              <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-line pt-4 text-center">
                 {[
                   ['Par', coursePar(c)],
                   ['Holes', c.holes.length],
@@ -66,7 +66,7 @@ export function CoursesPage() {
                 ].map(([k, v]) => (
                   <div key={k}>
                     <dt className="text-[11px] font-semibold tracking-wider text-ink-400 uppercase">{k}</dt>
-                    <dd className="font-bold text-ink-900 tabular-nums">{v}</dd>
+                    <dd className="font-tile text-[20px] text-ink-900">{v}</dd>
                   </div>
                 ))}
               </dl>
@@ -83,7 +83,7 @@ export function CoursesPage() {
           )
         })}
       </div>
-      {!list.length && <p className="py-10 text-center text-ink-500">No courses match “{query}”.</p>}
+      {!list.length && <p className="py-10 text-center text-cream/75">No courses match “{query}”.</p>}
     </div>
   )
 }

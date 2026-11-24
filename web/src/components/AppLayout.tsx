@@ -23,8 +23,8 @@ export function AppLayout() {
   const { user } = useAuth()
   return (
     <div className="min-h-screen bg-canvas">
-      <header className="sticky top-0 z-[1100] bg-pine-900">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+      <header className="sticky top-0 z-[1100] border-b border-white/10 bg-pine-900/95 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:h-[72px] sm:px-6">
           <NavLink to="/" aria-label="PinPoint home">
             <Logo light />
           </NavLink>
@@ -35,8 +35,8 @@ export function AppLayout() {
                 to={to}
                 end={end}
                 className={({ isActive }) =>
-                  `rounded-full px-4 py-1.5 text-[15px] font-semibold transition-colors ${
-                    isActive ? 'bg-white text-pine-900' : 'text-white/85 hover:bg-white/10 hover:text-white'
+                  `font-board rounded-md px-4 py-2 text-[15px] font-extrabold tracking-[0.12em] uppercase transition-colors ${
+                    isActive ? 'bg-cream text-pine-900' : 'text-cream/75 hover:bg-white/10 hover:text-cream'
                   }`
                 }
               >
@@ -47,7 +47,7 @@ export function AppLayout() {
           {user && (
             <NavLink
               to="/profile"
-              className="grid size-9 place-items-center rounded-full bg-pine-500 text-sm font-bold text-white md:hidden"
+              className="font-board grid size-10 place-items-center rounded-full border-2 border-cream bg-pine-800 text-[15px] font-extrabold text-cream"
               aria-label="Profile"
             >
               {initials(user.name)}
@@ -56,20 +56,20 @@ export function AppLayout() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 pt-6 pb-28 sm:px-6 md:pb-12">
+      <main className="mx-auto max-w-6xl px-4 pt-7 pb-28 sm:px-6 md:pb-14">
         <Outlet />
       </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-[1100] border-t border-black/5 bg-white/95 backdrop-blur md:hidden">
-        <div className="mx-auto grid max-w-md grid-cols-4 pb-[env(safe-area-inset-bottom)]">
+      <nav className="fixed inset-x-0 bottom-0 z-[1100] border-t border-white/10 bg-pine-950/95 backdrop-blur md:hidden">
+        <div className="mx-auto grid max-w-md grid-cols-4 gap-1 px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
           {NAV.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) =>
-                `flex flex-col items-center gap-1 py-2.5 text-[11px] font-semibold ${
-                  isActive ? 'text-pine-600' : 'text-ink-500'
+                `font-board flex flex-col items-center gap-1 rounded-md py-2 text-[12px] font-extrabold tracking-[0.1em] uppercase ${
+                  isActive ? 'bg-cream text-pine-900' : 'text-cream/70'
                 }`
               }
             >

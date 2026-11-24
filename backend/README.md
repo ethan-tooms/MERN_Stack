@@ -2,8 +2,8 @@
 
 The backend for PinPoint Golf: a REST API built with Node.js, Express 5 and Mongoose, storing its data in MongoDB Atlas.
 
-- **Live:** https://mern.pinpointgolf.xyz/api
-- **Interactive docs:** https://mern.pinpointgolf.xyz/api/docs (locally: http://localhost:5000/api/docs)
+- **Live:** https://pinpointgolf.duckdns.org/api
+- **Interactive docs:** https://pinpointgolf.duckdns.org/api/docs (locally: http://localhost:5000/api/docs)
 
 ## Setup
 
@@ -18,13 +18,15 @@ npm run dev
 
 You should see `MongoDB connected successfully via Mongoose` and `Server running on port 5000`. Check it with http://localhost:5000/api/health.
 
+If the connection to Atlas times out, add your current IP address in Atlas under **Security → Network Access**. Some networks (like UCF Wi-Fi) block MongoDB's port; use a hotspot.
+
 ## Environment variables
 
 Set in `backend/.env`. Never commit this file.
 
 | Variable | What it is | Example |
 |---|---|---|
-| `MONGODB_URI` | Connection string for the database, ending in `/pinpoint` | `mongodb+srv://USER:PASSWORD@CLUSTER.mongodb.net/pinpoint` |
+| `MONGODB_URI` | Connection string for the database, ending in `/pinpoint` (or `/test` to develop without touching real users) | `mongodb+srv://USER:PASSWORD@CLUSTER.mongodb.net/pinpoint` |
 | `JWT_SECRET` | Signs login tokens. Long and random; the server won't start without it | output of `openssl rand -hex 32` |
 | `JWT_EXPIRES_IN` | How long a login lasts (optional, default `1h`) | `1h`, `7d` |
 | `PORT` | Port the API listens on (optional, default `5000`) | `5000` |
@@ -57,6 +59,10 @@ backend/
 ├── middleware/
 │   ├── auth.js          createToken() and requireAuth
 │   └── errorHandler.js  turns thrown errors into JSON responses
+├── utils/
+│   ├── toUser.js        the user object every route returns (never the password)
+│   ├── validate.js      email, phone and bag checks, and the list of clubs
+│   └── geo.js           reads lat / lng, builds the "closest first" query
 ├── seed/courses.js      course data
 ├── openapi.yaml         the API documentation
 └── tests/api.test.js    automated tests
@@ -75,9 +81,30 @@ Full details, request bodies and every response are in `/api/docs`.
 | POST | `/api/auth/login` | | Logs in and returns a token |
 | GET | `/api/auth/me` | ✅ | Returns the logged-in user |
 | PATCH | `/api/users/me` | ✅ | Updates the logged-in user's profile |
-| GET | `/api/courses` | | All courses, A to Z. `?search=` filters by name or address |
-| GET | `/api/courses/nearby` | | Courses near `?lat=&lng=`, closest first (`maxDistance` in meters, default 80000) |
+| GET | `/api/courses` | | All courses, A to Z |
+| GET | `/api/courses/nearby` | | The 10 nearest courses to `?lat=&lng=`, with `distanceMeters` (`maxDistance` in meters, default 80000) |
+| GET | `/api/courses/search` | | Up to 10 courses whose name contains `?q=` (2+ characters). With `lat` / `lng`: within ~100 km, closest first |
 | GET | `/api/courses/:id` | | One course with its holes |
+
+### The user object
+
+Register, login, `/api/auth/me` and `PATCH /api/users/me` all return the same user (built by `utils/toUser.js`):
+
+```json
+{
+  "id": "6730f1c2a1b2c3d4e5f67890",
+  "login": "johnaedo",
+  "firstName": "John",
+  "lastName": "Aedo",
+  "email": "cs@ucf.edu",
+  "phone": "(407) 555-0100",
+  "bag": ["Driver", "3W", "5W", "4H", "5i", "6i", "7i", "8i", "9i", "PW", "GW", "SW", "LW"]
+}
+```
+
+- `phone` is optional. Any format with 10 digits is accepted and saved as `(xxx) xxx-xxxx`.
+- `bag` is the user's clubs in bag order: 1 to 14 different clubs from the list in `utils/validate.js`. New users get the 13 above.
+- The password and role are never returned.
 
 ## Authentication
 
@@ -121,30 +148,27 @@ The first run downloads a small MongoDB (about a minute).
 
 **Bruno:** the collection is in `api-tests/` at the root of the repo. Open it in Bruno, choose the **Development** (localhost) or **Production** (live site) environment, and run the collection. Register → Login saves the token for the protected requests.
 
-## Deploying to the droplet
+## Deploying
 
-The live API runs on the droplet with pm2, from `/var/www/MERN_Stack-main/backend`. Apache serves the website and forwards `/api` to port 5000.
+Deploys are automatic. On every push to `main`, GitHub Actions runs `npm test`; if every test passes, it deploys the backend and the frontend to the droplet. If a test fails, nothing is deployed, so run `npm test` before pushing.
 
-1. On your computer, from the root of the repo, after `git pull`:
-   ```bash
-   rsync -az --exclude node_modules --exclude .env backend/ root@104.131.178.205:/var/www/MERN_Stack-main/backend/
-   ```
-2. On the droplet (`ssh root@104.131.178.205`):
-   ```bash
-   cd /var/www/MERN_Stack-main/backend
-   npm install --omit=dev
-   pm2 restart pinpoint-api
-   pm2 logs pinpoint-api --lines 10 --nostream
-   ```
-3. Check https://mern.pinpointgolf.xyz/api/health and log in on the site.
+1. Work on a branch, then merge into `main`.
+2. Watch the run on GitHub, in the **Actions** tab.
+3. When it's green, check https://pinpointgolf.duckdns.org/api/health and log in on the site.
 
-The droplet's `.env` stays in place; rsync never touches it. If a change only edits `openapi.yaml`, no restart is needed.
+**On the droplet** (`ssh deploy@45.55.249.235`):
 
-**Rollback:** the previous backend is kept at `~/mern/backend`.
+| What | Where |
+|---|---|
+| Backend | `/opt/pinpoint-api` |
+| Frontend | `/var/www/pinpoint` |
+| Environment variables | `/opt/pinpoint-api/.env` |
+| Service | `pinpoint-api` (systemd, runs as `deploy`) |
 
 ```bash
-pm2 delete pinpoint-api
-cd ~/mern/backend
-pm2 start server.js --name pinpoint-api
-pm2 save
+systemctl --user status pinpoint-api      # is it running?
+systemctl --user restart pinpoint-api     # after changing .env
+journalctl --user -u pinpoint-api -n 50   # last 50 log lines
 ```
+
+The droplet's `.env` is never overwritten by a deploy.

@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseURL}}/api/courses?search=winter"
+  url: "{{baseURL}}/api/courses/search?q=winter"
   params:
     - name: search
       value: winter
