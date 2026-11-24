@@ -3,7 +3,7 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { Pressable, StyleSheet, TextInput, View } from 'react-native'
 
-import { ALL_CLUBS } from '@/api'
+import { ALL_CLUBS, ApiError } from '@/api'
 import type { Club, User } from '@/api'
 import { Button, Card, confirm, T, TabScreen } from '@/components/ui'
 import { formatPhone } from '@/lib/golf'
@@ -17,6 +17,7 @@ export default function Profile() {
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState<Form | null>(null)
   const [errors, setErrors] = useState<{ email?: string; phone?: string }>({})
+  const [saving, setSaving] = useState(false)
 
   if (!user) return null
   const current: Form = { firstName: user.firstName, lastName: user.lastName, email: user.email, phone: user.phone }
@@ -42,21 +43,42 @@ export default function Profile() {
     if (f.phone && f.phone.replace(/\D/g, '').length !== 10) e.phone = 'Enter a 10-digit phone number.'
     setErrors(e)
     if (Object.keys(e).length) return
-    updateProfile(f) // #4 api.updateProfile
-    setForm(null)
-    setEditing(false)
-    notify('Profile saved')
+    send()
   }
 
+  // #4 api.updateProfile with only the fields that changed. The form stays open if the
+  // server refuses (e.g. "Please enter a valid email."), with its message shown.
+  async function send() {
+    const changes = Object.fromEntries(
+      (Object.keys(f) as (keyof Form)[]).filter((k) => f[k] !== current[k]).map((k) => [k, f[k]]),
+    ) as Partial<Form>
+    setSaving(true)
+    try {
+      await updateProfile(changes)
+      setForm(null)
+      setEditing(false)
+      notify('Profile saved')
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : "Couldn't save your profile. Please try again.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // #4 api.updateProfile({ bag }). The bag changes at once and goes back if the server refuses.
   function toggleClub(club: Club) {
     const bag = user!.bag
+    let next: Club[]
     if (bag.includes(club)) {
       if (bag.length === 1) return notify('Keep at least one club in your bag.')
-      updateProfile({ bag: bag.filter((c) => c !== club) })
+      next = bag.filter((c) => c !== club)
     } else {
       if (bag.length >= 14) return notify('A bag holds 14 clubs at most.')
-      updateProfile({ bag: ALL_CLUBS.filter((c) => c === club || bag.includes(c)) })
+      next = ALL_CLUBS.filter((c) => c === club || bag.includes(c))
     }
+    updateProfile({ bag: next }).catch((err) =>
+      notify(err instanceof ApiError ? `Bag not saved. ${err.message}` : "Couldn't save your bag. Please try again."),
+    )
   }
 
   const field = (key: keyof Form, label: string, opts: { keyboard?: 'email-address' | 'phone-pad'; half?: boolean } = {}) => (
@@ -140,7 +162,7 @@ export default function Profile() {
         {editing && (
           <View style={{ flexDirection: 'row', gap: 9, marginTop: 4 }}>
             <Button title="Cancel" variant="secondary" onPress={cancel} style={{ flex: 1 }} />
-            <Button title="Save changes" onPress={save} disabled={!dirty} style={{ flex: 1.4 }} />
+            <Button title="Save changes" onPress={save} disabled={!dirty || saving} busy={saving} style={{ flex: 1.4 }} />
           </View>
         )}
       </Card>

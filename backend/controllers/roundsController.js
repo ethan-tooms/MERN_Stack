@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { Round, Course } = require('../models');
+const { fetchHoles } = require('../utils/osm');
 
 // ---------------------------- Helpers ---------------------------------------
 
@@ -182,30 +183,51 @@ exports.startRound = async (req, res) => {
     } else {
 
         // --- Phone: a fresh round, one empty entry per course hole ---
-        // TODO: when courses come from OpenStreetMap, load the holes here first if
-        // course.holesStatus is 'not-loaded' (same as GET /api/courses/:id).
-        const holes = [...(course.holes ?? [])].sort((a, b) => a.number - b.number);
+        let courseHoles = course.holes ?? [];
 
-        if (holes.length === 0) {
+        // A course found by search but never opened: load its holes from OpenStreetMap
+        // now and save them (same as GET /api/courses/:id). null = lookup failed, so the
+        // course stays 'not-loaded' and is retried next time.
+        if (course.holesStatus === 'not-loaded') {
 
-            return res.status(400).json({ error: 'This course does not have any holes loaded yet.' });
+            const loaded = await fetchHoles(course);
+
+            if (loaded) {
+
+                await Course.findByIdAndUpdate(course._id, { $set: loaded });
+                courseHoles = loaded.holes;
+
+            }
 
         }
+
+        const holes = [...courseHoles].sort((a, b) => a.number - b.number);
 
         const now = new Date();
         round.status = 'in-progress';
         round.startedAt = now;
         round.date = now;
 
-        round.score = holes.map((h) => ({
-            holeNumber: h.number,
-            par: h.par ?? 4,
-            // Holes with no par start at 4 and are flagged so the app can let the user fix it.
-            ...(h.par == null && { parEstimated: true }),
-            strokes: null,
-            putts: null,
-            shots: []
-        }));
+        // Holes with no par start at 4 and are flagged so the app can let the user fix it.
+        // No holes at all (OpenStreetMap has none, or the lookup failed): 18 holes at par 4,
+        // all flagged, so the round can still be played and saved.
+        round.score = holes.length > 0
+            ? holes.map((h) => ({
+                holeNumber: h.number,
+                par: h.par ?? 4,
+                ...(h.par == null && { parEstimated: true }),
+                strokes: null,
+                putts: null,
+                shots: []
+            }))
+            : Array.from({ length: 18 }, (_, i) => ({
+                holeNumber: i + 1,
+                par: 4,
+                parEstimated: true,
+                strokes: null,
+                putts: null,
+                shots: []
+            }));
     }
 
     recalcTotals(round);
