@@ -63,6 +63,9 @@ export function HoleMap({
   const map = useRef<AppleMapsModule.MapView>(null)
   const [here, setHere] = useState<LatLng | null>(null)
   const [follow, setFollow] = useState(true)
+  // The native map can't be moved until it has finished loading; its first camera event
+  // (sent once when it appears) says it's ready.
+  const [ready, setReady] = useState(false)
 
   // Live position while the map is on screen (permission is asked on the Courses screen)
   useEffect(() => {
@@ -88,13 +91,17 @@ export function HoleMap({
   const lastPin = pinned.at(-1)?.location
   const center = here ?? lastPin ?? fallback
 
-  // While following: keep the golfer (or the latest pin) in the middle
+  // While following: keep the golfer (or the latest pin) in the middle. Until the map is
+  // ready its starting camera (cameraPosition below) does this. A move that lands as the
+  // screen closes is ignored.
   const centerLat = center?.lat
   const centerLng = center?.lng
   useEffect(() => {
-    if (!follow || centerLat == null || centerLng == null) return
-    map.current?.setCameraPosition({ coordinates: { latitude: centerLat, longitude: centerLng }, zoom: ZOOM })
-  }, [follow, centerLat, centerLng])
+    if (!ready || !follow || centerLat == null || centerLng == null) return
+    map.current
+      ?.setCameraPosition({ coordinates: { latitude: centerLat, longitude: centerLng }, zoom: ZOOM })
+      .catch(() => {})
+  }, [ready, follow, centerLat, centerLng])
 
   if (!AppleMaps || !center) {
     return (
@@ -134,6 +141,9 @@ export function HoleMap({
           myLocationButtonEnabled: false,
           scaleBarEnabled: false,
           togglePitchEnabled: false,
+        }}
+        onCameraMove={() => {
+          if (!ready) setReady(true)
         }}
       />
 

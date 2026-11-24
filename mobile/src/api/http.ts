@@ -69,7 +69,9 @@ export async function request<T>(
       },
       body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
     })
-  } catch {
+  } catch (e) {
+    // Shown in the Metro terminal while developing: the real reason behind the message below
+    if (__DEV__) console.warn(`[api] ${method} ${path} failed before a response:`, e)
     throw new ApiError("Can't reach the PinPoint server. Check your connection and try again.", 0)
   }
 
