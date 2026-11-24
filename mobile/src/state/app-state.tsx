@@ -13,6 +13,8 @@ import { api, ApiError, configureApi, setToken } from '@/api'
 import type { Course, NewShot, ProfileUpdate, RegisterInput, Round, Shot, User } from '@/api'
 import { defaultBag } from '@/data/sample'
 import { clearToken, loadToken, saveToken } from '@/lib/session'
+import { shotLocation } from '@/lib/location'
+import { SWING_VIDEO } from '@/lib/video'
 
 /** Live API by default. For a backend on your laptop set EXPO_PUBLIC_API_URL=http://<laptop-ip>:5050 */
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://pinpointgolf.duckdns.org'
@@ -52,6 +54,9 @@ type AppState = {
   /** Throws ApiError if the round couldn't be started. */
   startRound: (course: Course) => Promise<void>
   setHole: (index: number) => void
+  /** A swing video recorded for the next shot (local file), uploaded when that shot is logged. */
+  pendingVideo: string | null
+  setPendingVideo: (uri: string | null) => void
   logShot: (shot: NewShot) => void
   saveHole: (strokes: number, putts: number) => void
   /** true when the round was saved (or there was nothing to save); false shows a notice. */
@@ -63,6 +68,12 @@ type AppState = {
 /** The message to show people for a failed request. */
 const errorText = (e: unknown) =>
   e instanceof ApiError ? e.message : 'Something went wrong. Please try again.'
+
+/** The round with one hole's shots changed (only when it is still that round). */
+const onHole = (r: Round | null, roundId: string, holeNumber: number, change: (shots: Shot[]) => Shot[]) =>
+  r && r._id === roundId
+    ? { ...r, score: r.score.map((h) => (h.holeNumber === holeNumber ? { ...h, shots: change(h.shots) } : h)) }
+    : r
 
 /** #12 Delete a round on the server. One that's already gone (404) counts as deleted. */
 async function deleteOnServer(id: string) {
@@ -92,6 +103,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [rounds, setRounds] = useState<Round[]>([])
   const [active, setActive] = useState<Round | null>(null)
   const [hole, setHole] = useState(0)
+  const [pendingVideo, setPendingVideo] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
 
   const notify = useCallback((m: string) => setNotice(m), [])
@@ -102,6 +114,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     clearToken()
     setUser(null)
     setActive(null)
+    setPendingVideo(null)
     setRounds([])
     setCourses([])
   }, [])
@@ -193,6 +206,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const startRound = useCallback(async (course: Course) => {
     const round = await api.startRound(course._id)
     setActive(round)
+    setPendingVideo(null)
     setHole(0)
     setCourses((list) => [course, ...list.filter((c) => c._id !== course._id)])
     // The course now has its holes (and yards) saved on the server: keep that copy for scoring.
@@ -202,20 +216,40 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       .catch(() => {})
   }, [])
 
+  // #15 api.uploadShotVideo: sends the recorded file as it is (it's already compressed).
+  // If the upload fails the shot stays saved, without a video, and a notice says why.
+  const uploadVideo = useCallback((roundId: string, holeNumber: number, shotId: string, uri: string) => {
+    const setVideoUrl = (videoUrl: string | null) =>
+      setActive((r) =>
+        onHole(r, roundId, holeNumber, (shots) => shots.map((s) => (s._id === shotId ? { ...s, videoUrl } : s))),
+      )
+    api
+      .uploadShotVideo(roundId, holeNumber, shotId, { uri, ...SWING_VIDEO.file })
+      .then(({ videoUrl }) => {
+        setVideoUrl(videoUrl)
+        setNotice('Swing video saved')
+      })
+      .catch((e) => {
+        setVideoUrl(null)
+        setNotice(`Shot saved, but its swing video didn't upload. ${errorText(e)}`)
+      })
+  }, [])
+
   // #10 api.logShot: the shot shows at once, then is swapped for the server's copy.
+  // It's sent with the phone's GPS position (where the ball finished: shots are logged at the
+  // ball), or without one if location is off or slow. A swing video recorded for this shot
+  // (pendingVideo) is uploaded once the shot is saved.
   const logShot = useCallback(
     (shot: NewShot) => {
       if (!active) return
       const roundId = active._id
       const holeNumber = active.score[hole].holeNumber
       const tempId = `temp-${Date.now()}`
-      const onHole = (r: Round | null, change: (shots: Shot[]) => Shot[]) =>
-        r && r._id === roundId
-          ? { ...r, score: r.score.map((h) => (h.holeNumber === holeNumber ? { ...h, shots: change(h.shots) } : h)) }
-          : r
+      const video = pendingVideo
+      setPendingVideo(null)
 
       setActive((r) =>
-        onHole(r, (shots) => [
+        onHole(r, roundId, holeNumber, (shots) => [
           ...shots,
           {
             _id: tempId,
@@ -223,30 +257,33 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             club: shot.club,
             result: shot.result,
             location: shot.location ?? null,
-            videoUrl: null,
+            // The local file plays right away; the server's URL replaces it after upload
+            videoUrl: video,
             loggedAt: new Date().toISOString(),
           },
         ]),
       )
-      api
-        .logShot(roundId, holeNumber, shot)
-        .then((saved) =>
+      ;(shot.location ? Promise.resolve(shot.location) : shotLocation())
+        .then((location) => api.logShot(roundId, holeNumber, location ? { ...shot, location } : shot))
+        .then((saved) => {
+          const withVideo = video ? { ...saved, videoUrl: video } : saved
           setActive((r) =>
-            onHole(r, (shots) =>
+            onHole(r, roundId, holeNumber, (shots) =>
               shots.some((s) => s._id === tempId)
-                ? shots.map((s) => (s._id === tempId ? saved : s))
+                ? shots.map((s) => (s._id === tempId ? withVideo : s))
                 : shots.some((s) => s._id === saved._id)
                   ? shots
-                  : [...shots, saved],
+                  : [...shots, withVideo],
             ),
-          ),
-        )
+          )
+          if (video) uploadVideo(roundId, holeNumber, saved._id, video)
+        })
         .catch((e) => {
-          setActive((r) => onHole(r, (shots) => shots.filter((s) => s._id !== tempId)))
-          setNotice(`Shot not saved. ${errorText(e)}`)
+          setActive((r) => onHole(r, roundId, holeNumber, (shots) => shots.filter((s) => s._id !== tempId)))
+          setNotice(`Shot not saved${video ? ' (with its swing video)' : ''}. ${errorText(e)}`)
         })
     },
-    [active, hole],
+    [active, hole, pendingVideo, uploadVideo],
   )
 
   // #9 api.saveHole: the score shows at once, then the server's round (with its totals) replaces it.
@@ -339,13 +376,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       updateProfile,
       startRound,
       setHole,
+      pendingVideo,
+      setPendingVideo,
       logShot,
       saveHole,
       finishRound,
       discardRound,
       deleteRound,
     }),
-    [user, ready, courses, rounds, active, hole, notice, notify, clearNotice, signIn, register, signOut, updateProfile, startRound, logShot, saveHole, finishRound, discardRound, deleteRound],
+    [user, ready, courses, rounds, active, hole, pendingVideo, notice, notify, clearNotice, signIn, register, signOut, updateProfile, startRound, logShot, saveHole, finishRound, discardRound, deleteRound],
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

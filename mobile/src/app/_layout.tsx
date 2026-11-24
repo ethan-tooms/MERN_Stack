@@ -45,6 +45,9 @@ export default function RootLayout() {
             <Stack.Screen name="scoring" options={{ gestureEnabled: false }} />
             <Stack.Screen name="shots" />
             <Stack.Screen name="round/[id]" />
+            {/* Swing videos: record one for the next shot, or watch a saved one */}
+            <Stack.Screen name="record" options={{ presentation: 'fullScreenModal', contentStyle: { backgroundColor: '#000' } }} />
+            <Stack.Screen name="video" options={{ presentation: 'fullScreenModal', contentStyle: { backgroundColor: '#000' } }} />
           </Stack>
           <Toast />
         </View>

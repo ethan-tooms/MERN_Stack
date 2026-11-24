@@ -287,7 +287,7 @@ Sent by **End round** (menu) and **Finish round** (after the last hole):
 Sent by **Discard round**, **leaving from hole 1**, and **Delete round** on Round detail.
 
 - **204** no body · **404** round not found
-- Later: also delete the round's uploaded videos.
+- Also deletes the round's swing video files from the server's disk.
 
 ### 13. 🆕 List rounds: `GET /api/rounds?status=completed`
 
@@ -303,13 +303,22 @@ Sent by **Discard round**, **leaving from hole 1**, and **Delete round** on Roun
 
 ### 15. 🆕 Upload swing video: `POST /api/rounds/:id/holes/:holeNumber/shots/:shotId/video` (P3)
 
+Sent after **Log shot** when a swing video was recorded for that shot.
+
 - Body: `multipart/form-data`, one file field named `video` (`video/mp4` or `video/quicktime`).
-  The phone compresses to 720p and caps clips at 10 s, so files are about 1–3 MB; reject over **15 MB**.
-- Store the file on disk (e.g. `uploads/videos/<shotId>.mp4`, served statically) or in cloud storage.
-  **Do not put the video in MongoDB**; save only its URL on the shot.
-- **200** `{ "videoUrl": "https://mern.pinpointgolf.xyz/uploads/videos/6740a2.mp4" }`
-- **400** no file / wrong type · **404** round or shot not found · **413** too large
-- Needs `npm install multer` in `backend/`.
+- **The phone records straight to the final file**: HEVC (`hvc1`) 1080p at 4 Mbps, at most 10 s,
+  so about 5 MB (`mobile/src/lib/video.ts`). Nothing re-encodes it, so no quality is lost to a second
+  compression pass. The server stores it as it arrives.
+- Stored on the server's disk in `backend/uploads/videos/<random>.mov` (the deploy skips that folder),
+  served at `/api/videos/<random>.mov`. The name is random so a URL can't be guessed from a shot id.
+  **The video is never put in MongoDB**; the shot keeps `videoUrl` and `videoBytes`.
+- Limits (`backend/utils/videos.js`): 15 MB per file, 500 MB per user, and no uploads while the disk
+  has under 2 GB free. Replacing a shot's video or deleting the round deletes the old file.
+- The round, the shot, the user's limit and the free disk space are checked **before** the file is
+  received, and the file's first bytes must be an MP4 / QuickTime `ftyp` box.
+- **200** `{ "videoUrl": "/api/videos/2b0c…e1.mov" }` (a path on the API server)
+- **400** no file / not MP4 or MOV · **404** round or shot not found · **413** over 15 MB
+- **507** the user's 500 MB is used up, or the server has under 2 GB free
 
 ---
 

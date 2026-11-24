@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
+const multer = require('multer');
 const { Round, Course } = require('../models');
 const { fetchHoles } = require('../utils/osm');
+const videos = require('../utils/videos');
 
 // ---------------------------- Helpers ---------------------------------------
 
@@ -273,6 +275,11 @@ exports.deleteRound = async (req, res) => {
 
     const deleted = await Round.findOneAndDelete({ _id: req.params.id, userId: req.user.id });
     if (!deleted) return roundNotFound(res);
+
+    // Free the disk space of the round's swing videos
+    const urls = deleted.score.flatMap((h) => h.shots.map((s) => s.videoUrl)).filter(Boolean);
+    await Promise.all(urls.map(videos.removeVideo));
+
     return res.status(204).end();
 };
 
@@ -346,3 +353,106 @@ exports.logShot = async (req, res) => {
     return res.status(201).json(hole.shots[hole.shots.length - 1]);
 
 };
+// ---------------------------- Swing videos ----------------------------------
+
+const OUT_OF_SPACE = 'The server is out of space for videos right now. Please try again later.';
+const QUOTA_FULL = "You've used all 500 MB of your swing video storage. Delete old rounds to make room.";
+
+// Total bytes of swing videos a user has stored
+async function videoBytesUsed(userId) {
+    const [row] = await Round.aggregate([
+        { $match: { userId: new mongoose.Types.ObjectId(String(userId)) } },
+        { $unwind: '$score' },
+        { $unwind: '$score.shots' },
+        { $group: { _id: null, bytes: { $sum: { $ifNull: ['$score.shots.videoBytes', 0] } } } }
+    ]);
+    return row?.bytes ?? 0;
+}
+
+// Step 1, before any bytes are written: the round and shot exist and are the user's,
+// the user has room left, and the disk has room left.
+async function checkVideoTarget(req, res, next) {
+    const round = await findOwnedRound(req);
+    if (!round) return roundNotFound(res);
+
+    const hole = round.score.find((h) => h.holeNumber === parseHoleNumber(req.params.holeNumber));
+    const shot = hole && mongoose.isObjectIdOrHexString(req.params.shotId)
+        ? hole.shots.id(req.params.shotId)
+        : null;
+    if (!shot) return res.status(404).json({ error: 'Shot not found.' });
+
+    // Replacing a shot's video frees the old one's space
+    const usedBytes = (await videoBytesUsed(req.user.id)) - (shot.videoBytes ?? 0);
+    if (usedBytes >= videos.USER_QUOTA_BYTES) return res.status(507).json({ error: QUOTA_FULL });
+
+    await videos.ensureVideoDir();
+    if ((await videos.freeDiskBytes()) < videos.MIN_FREE_DISK_BYTES) {
+        return res.status(507).json({ error: OUT_OF_SPACE });
+    }
+
+    req.videoTarget = { round, shot, usedBytes };
+    return next();
+}
+
+// Step 2: receive one file in the field 'video' (MP4 or MOV, at most 15 MB).
+// multer deletes a partly written file itself when a limit is hit.
+const receiveVideoFile = multer({
+    storage: multer.diskStorage({
+        destination: (req, file, cb) => cb(null, videos.videoDir()),
+        filename: (req, file, cb) => cb(null, videos.newVideoName(file.mimetype))
+    }),
+    limits: { fileSize: videos.MAX_VIDEO_BYTES, files: 1 },
+    // Anything else is skipped (not saved), which step 3 reports as a 400
+    fileFilter: (req, file, cb) => cb(null, file.fieldname === 'video' && file.mimetype in videos.VIDEO_TYPES)
+}).single('video');
+
+function receiveVideo(req, res, next) {
+    receiveVideoFile(req, res, (err) => {
+        if (!err) return next();
+        if (err.code === 'LIMIT_FILE_SIZE') {
+            return res.status(413).json({ error: 'That video is too large. Swing videos can be up to 15 MB.' });
+        }
+        if (err instanceof multer.MulterError) {
+            return res.status(400).json({ error: 'Send one video file in a field named "video".' });
+        }
+        return next(err);
+    });
+}
+
+// Step 3: check the file really is a video and fits the user's limit, then save its URL.
+async function saveVideo(req, res) {
+    if (!req.file) {
+        return res.status(400).json({ error: 'Choose a video to upload (MP4 or MOV).' });
+    }
+    const file = req.file.path;
+    const { round, shot, usedBytes } = req.videoTarget;
+
+    try {
+        if (!(await videos.looksLikeVideo(file))) {
+            await videos.removeVideoFile(file);
+            return res.status(400).json({ error: 'That file is not a video (MP4 or MOV).' });
+        }
+        if (usedBytes + req.file.size > videos.USER_QUOTA_BYTES) {
+            await videos.removeVideoFile(file);
+            return res.status(507).json({ error: QUOTA_FULL });
+        }
+
+        const oldUrl = shot.videoUrl;
+        shot.videoUrl = videos.urlForVideo(req.file.filename);
+        shot.videoBytes = req.file.size;
+        await round.save();
+        if (oldUrl) await videos.removeVideo(oldUrl);
+
+        return res.status(200).json({ videoUrl: shot.videoUrl });
+    } catch (err) {
+        // Don't leave a file on disk that no shot points to
+        await videos.removeVideoFile(file);
+        throw err;
+    }
+}
+
+// POST /api/rounds/:id/holes/:holeNumber/shots/:shotId/video  (multipart, field 'video')
+// 200 { videoUrl } (a path like /api/videos/<random>.mov, served by server.js)
+// 400 no file / not MP4 or MOV · 404 round or shot not found · 413 over 15 MB
+// 507 the user's 500 MB of videos is used up, or the server has under 2 GB free
+exports.uploadShotVideo = [checkVideoTarget, receiveVideo, saveVideo];

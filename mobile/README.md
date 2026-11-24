@@ -12,6 +12,18 @@ Screens follow the Figma design: [prototype](https://www.figma.com/proto/loNY0cv
 - **Rounds:** start (`POST /api/rounds`), log shots and save holes as you play, finish, discard and
   delete. The Rounds and Stats tabs load the user's finished rounds (`GET /api/rounds?status=completed`)
   after sign-in, and Stats is calculated on the phone from them.
+- **Swing videos:** the camera button in the shot logger records up to 10 s for the next shot. It
+  uploads once that shot is logged (`POST /api/rounds/:id/holes/:n/shots/:shotId/video`). Shots with
+  a video show a **Swing** button (shot logger) or a green chip (round detail) that plays it, with a
+  slow-motion toggle.
+
+### Swing video size and quality
+
+The camera records straight to the final file: **HEVC 1080p at 4 Mbps, at most 10 s, about 5 MB**
+(`src/lib/video.ts`). That file is uploaded as it is, so there's no second compression pass and no
+quality lost to re-encoding. The server keeps at most 500 MB of videos per user and refuses uploads
+when it has under 2 GB free (`backend/utils/videos.js`). The simulator has no camera, so recording
+has to be tried on a real iPhone.
 
 Shots, hole scores and bag changes show at once and are then confirmed by the server. If the server
 refuses or can't be reached, the change is undone and a message says why. Finishing, discarding or
@@ -95,5 +107,6 @@ npx eslint src
   but the app doesn't offer to continue it yet)
 - Changing an estimated par (holes OpenStreetMap had no par for start at 4)
 - Phone GPS for shot locations (`expo-location` is installed and used for nearby courses)
-- Swing video recording and upload (`expo-camera`, compression)
+- Adding a swing video to a shot that's already logged (today it's recorded before **Log shot**)
+- Retrying a swing video upload that failed (the shot is kept without its video)
 - Real hole maps from OpenStreetMap (placeholders are marked in the code)

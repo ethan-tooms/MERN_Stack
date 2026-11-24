@@ -506,7 +506,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/Round'
         '400':
-          description: Bad course id, bad hole data, or a course with no holes
+          description: |
+            Bad course id or bad hole data. (A course with no holes is not an error: holes are
+            loaded from OpenStreetMap first, and if there are none the round gets 18 par-4 holes
+            marked parEstimated.)
           content:
             application/json:
               schema:
@@ -516,10 +519,6 @@ paths:
                   summary: courseId missing or invalid
                   value:
                     error: A valid course is required to start a round.
-                noHoles:
-                  summary: the course has no holes yet
-                  value:
-                    error: This course does not have any holes loaded yet.
                 hole:
                   summary: a hole without a number or par (web)
                   value:
@@ -765,6 +764,127 @@ paths:
           $ref: '#/components/responses/RoundNotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+
+  /api/rounds/{id}/holes/{holeNumber}/shots/{shotId}/video:
+    parameters:
+      - $ref: '#/components/parameters/RoundId'
+      - $ref: '#/components/parameters/HoleNumber'
+      - name: shotId
+        in: path
+        required: true
+        description: The shot's _id
+        schema:
+          type: string
+          example: 6740a2b3c4d5e6f708192a3b
+    post:
+      tags: [Rounds]
+      summary: Upload a swing video for a shot
+      description: |
+        The phone records straight to the final file (HEVC 1080p at 4 Mbps, at most 10 s,
+        about 5 MB), and the server stores it as it arrives, with no re-encoding. The file goes
+        on the server's disk, never in MongoDB; the shot keeps `videoUrl` and `videoBytes`.
+
+        Limits: 15 MB per file, 500 MB per user, and no uploads while the server has under
+        2 GB free. The round, the shot, the limit and the free space are checked before the file
+        is received. Replacing a shot's video, or deleting the round, deletes the old file.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [video]
+              properties:
+                video:
+                  type: string
+                  format: binary
+                  description: An MP4 (video/mp4) or QuickTime (video/quicktime) file, at most 15 MB
+      responses:
+        '200':
+          description: Saved. The path is on the API server; it is also saved as the shot's videoUrl.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  videoUrl:
+                    type: string
+                    example: /api/videos/2b0c7f4e-9a51-4c1e-8d3a-5f6e7a8b9c0d.mov
+        '400':
+          description: No file, or not an MP4 / MOV
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                missing:
+                  summary: no file in the field "video"
+                  value:
+                    error: Choose a video to upload (MP4 or MOV).
+                notVideo:
+                  summary: the contents aren't an MP4 or MOV
+                  value:
+                    error: That file is not a video (MP4 or MOV).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Round or shot not found (or not yours)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Shot not found.
+        '413':
+          description: Over 15 MB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: That video is too large. Swing videos can be up to 15 MB.
+        '507':
+          description: The user's 500 MB is used up, or the server has under 2 GB free
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                quota:
+                  summary: the user's videos already use 500 MB
+                  value:
+                    error: "You've used all 500 MB of your swing video storage. Delete old rounds to make room."
+                disk:
+                  summary: the server's disk is nearly full
+                  value:
+                    error: The server is out of space for videos right now. Please try again later.
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/videos/{file}:
+    get:
+      tags: [Rounds]
+      summary: A swing video file
+      description: |
+        Serves a file saved by the upload above. Names are random, so only someone with the
+        shot's videoUrl can find it. Supports range requests for streaming.
+      parameters:
+        - name: file
+          in: path
+          required: true
+          schema:
+            type: string
+            example: 2b0c7f4e-9a51-4c1e-8d3a-5f6e7a8b9c0d.mov
+      responses:
+        '200':
+          description: The video file
+          content:
+            video/quicktime: {}
+            video/mp4: {}
+        '404':
+          description: No such file
 
 components:
   securitySchemes:
@@ -1035,8 +1155,13 @@ components:
         videoUrl:
           type: string
           nullable: true
-          description: URL of the swing video (upload not built yet)
-          example: null
+          description: Path of the swing video on the API server, or null (see the video upload)
+          example: /api/videos/2b0c7f4e-9a51-4c1e-8d3a-5f6e7a8b9c0d.mov
+        videoBytes:
+          type: integer
+          nullable: true
+          description: Size of the swing video file, counted toward the user's 500 MB
+          example: 5123456
         loggedAt:
           type: string
           format: date-time

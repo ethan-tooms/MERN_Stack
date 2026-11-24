@@ -21,7 +21,7 @@ import type {
   VideoFile,
 } from './types'
 
-export { ApiError, configureApi, getToken, setToken } from './http'
+export { ApiError, configureApi, fileUrl, getToken, setToken } from './http'
 export * from './types'
 
 const id = encodeURIComponent

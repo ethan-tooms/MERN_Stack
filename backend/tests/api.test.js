@@ -3,9 +3,16 @@ import request from 'supertest';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { User, Course } from '../models';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { User, Course, Round } from '../models';
 import { CLUBS, isValidEmail, normalizePhone, isValidBag } from '../utils/validate';
 import { toCourse } from '../utils/osm';
+
+// Swing videos go to a throwaway folder, set before the app (and its static route) loads
+const videoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinpoint-videos-'));
+process.env.VIDEO_DIR = videoDir;
 
 let mongoServer;
 let app;
@@ -1324,4 +1331,125 @@ describe('GET /api/courses/:id loads holes from OpenStreetMap', () => {
     expect(res.status).toBe(200);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+});
+// --- Swing videos -----------------------------------------------------------
+
+// The first bytes of a QuickTime file: a box whose type (bytes 4-7) is 'ftyp'
+const fakeVideo = (size = 2000) =>
+  Buffer.concat([Buffer.from([0, 0, 0, 0x14]), Buffer.from('ftypqt  '), Buffer.alloc(size)]);
+
+const videoFiles = () => fs.readdirSync(videoDir);
+
+// A round with one logged shot on hole 1
+const roundWithShot = async () => {
+  const { token, round } = await startRound();
+  const shot = (await request(app).post(`${holeUrl(round, 1)}/shots`).set(auth(token))
+    .send({ club: 'Driver', result: 'Pure' })).body;
+  const url = `${holeUrl(round, 1)}/shots/${shot._id}/video`;
+  return { token, round, shot, url };
+};
+
+const upload = (url, token, body = fakeVideo(), type = 'video/quicktime', name = 'swing.mov') =>
+  request(app).post(url).set(auth(token)).attach('video', body, { filename: name, contentType: type });
+
+describe('POST /api/rounds/:id/holes/:holeNumber/shots/:shotId/video (swing video)', () => {
+  afterEach(async () => {
+    await Round.deleteMany({});
+    for (const f of videoFiles()) fs.rmSync(path.join(videoDir, f));
+    vi.restoreAllMocks();
+  });
+
+  test('saves the file on disk, puts its URL on the shot and serves it', async () => {
+    const { token, round, shot, url } = await roundWithShot();
+    const body = fakeVideo(5000);
+
+    const res = await upload(url, token, body);
+
+    expect(res.status).toBe(200);
+    expect(res.body.videoUrl).toMatch(/^\/api\/videos\/[0-9a-f-]{36}\.mov$/);
+    expect(videoFiles()).toHaveLength(1);
+
+    const saved = (await request(app).get(`/api/rounds/${round._id}`).set(auth(token))).body;
+    const savedShot = saved.score[0].shots.find((s) => s._id === shot._id);
+    expect(savedShot.videoUrl).toBe(res.body.videoUrl);
+    expect(savedShot.videoBytes).toBe(body.length);
+
+    const served = await request(app).get(res.body.videoUrl).buffer(true).parse((r, cb) => {
+      const chunks = [];
+      r.on('data', (c) => chunks.push(c));
+      r.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+    expect(served.status).toBe(200);
+    expect(Buffer.compare(served.body, body)).toBe(0);
+  });
+
+  test('replacing a video deletes the old file', async () => {
+    const { token, url } = await roundWithShot();
+    const first = (await upload(url, token)).body.videoUrl;
+    const second = (await upload(url, token)).body.videoUrl;
+    expect(second).not.toBe(first);
+    expect(videoFiles()).toEqual([path.basename(second)]);
+  });
+
+  test('deleting the round deletes its video files', async () => {
+    const { token, round, url } = await roundWithShot();
+    await upload(url, token);
+    expect(videoFiles()).toHaveLength(1);
+    expect((await request(app).delete(`/api/rounds/${round._id}`).set(auth(token))).status).toBe(204);
+    expect(videoFiles()).toHaveLength(0);
+  });
+
+  test('returns 400 with no file, a non-video type, or contents that are not a video', async () => {
+    const { token, url } = await roundWithShot();
+    expect((await request(app).post(url).set(auth(token))).status).toBe(400);
+    expect((await upload(url, token, Buffer.from('hello'), 'text/plain', 'a.txt')).status).toBe(400);
+    const fake = await upload(url, token, Buffer.from('definitely not a movie file'), 'video/mp4', 'a.mp4');
+    expect(fake.status).toBe(400);
+    expect(fake.body.error).toBe('That file is not a video (MP4 or MOV).');
+    expect(videoFiles()).toHaveLength(0);
+  });
+
+  test('returns 413 for a file over 15 MB and keeps nothing on disk', async () => {
+    const { token, url } = await roundWithShot();
+    const res = await upload(url, token, fakeVideo(15 * 1024 * 1024));
+    expect(res.status).toBe(413);
+    expect(videoFiles()).toHaveLength(0);
+  });
+
+  test('returns 404 for a shot that does not exist or a round that is not yours', async () => {
+    const { token, round, url } = await roundWithShot();
+    const badShot = `${holeUrl(round, 1)}/shots/${new mongoose.Types.ObjectId()}/video`;
+    expect((await upload(badShot, token)).status).toBe(404);
+
+    const other = await request(app).post('/api/auth/register').send({
+      ...newUser, login: 'someoneelse', email: 'else@example.com'
+    });
+    expect((await upload(url, other.body.token)).status).toBe(404);
+    expect(videoFiles()).toHaveLength(0);
+  });
+
+  test("returns 507 once the user's 500 MB of videos is used up", async () => {
+    const { token, round, url } = await roundWithShot();
+    // Another shot already holds 500 MB of video
+    await Round.updateOne(
+      { _id: round._id },
+      { $push: { 'score.1.shots': { shotNumber: 1, club: 'Driver', result: 'Pure', videoUrl: '/api/videos/old.mov', videoBytes: 500 * 1024 * 1024 } } }
+    );
+    const res = await upload(url, token);
+    expect(res.status).toBe(507);
+    expect(res.body.error).toMatch(/500 MB/);
+    expect(videoFiles()).toHaveLength(0);
+  });
+
+  test('returns 507 when the server has less than 2 GB free', async () => {
+    const { token, url } = await roundWithShot();
+    vi.spyOn(fs.promises, 'statfs').mockResolvedValue({ bavail: 1000, bsize: 4096 });
+    const res = await upload(url, token);
+    expect(res.status).toBe(507);
+    expect(videoFiles()).toHaveLength(0);
+  });
+});
+
+afterAll(() => {
+  fs.rmSync(videoDir, { recursive: true, force: true });
 });

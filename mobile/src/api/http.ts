@@ -30,6 +30,14 @@ export function configureApi(next: Partial<ApiConfig>) {
   config = { ...config, ...next, baseUrl: (next.baseUrl ?? config.baseUrl).replace(/\/+$/, '') }
 }
 
+/**
+ * A full URL for a path the server returns, such as a swing video's "/api/videos/…".
+ * Full URLs and local files (file://…) are returned as they are.
+ */
+export function fileUrl(path: string) {
+  return /^[a-z][a-z0-9+.-]*:/i.test(path) ? path : `${config.baseUrl}${path}`
+}
+
 /** Store the token in memory. Persist it yourself (e.g. expo-secure-store) for "Keep me signed in". */
 export function setToken(next: string | null) {
   token = next
