@@ -371,23 +371,44 @@ async function videoBytesUsed(userId) {
 
 // Step 1, before any bytes are written: the round and shot exist and are the user's,
 // the user has room left, and the disk has room left.
+// Uploads bigger than this are cut off when refused instead of read to the end
+const MAX_DRAIN_BYTES = 32 * 1024 * 1024;
+
+// Refuses an upload, answering only once the phone has finished sending it (the bytes are
+// read and thrown away, never saved). If the server answers while the phone is still
+// uploading, iOS reports a lost connection and the app never sees this message.
+function refuseUpload(req, res, status, error) {
+    const send = () => {
+        if (!res.headersSent) res.status(status).json({ error });
+    };
+    if (req.readableEnded) return send();
+    if (Number(req.headers['content-length']) > MAX_DRAIN_BYTES) {
+        res.set('Connection', 'close');
+        return send();
+    }
+    req.once('end', send);
+    req.once('error', send);
+    req.unpipe();
+    return req.resume();
+}
+
 async function checkVideoTarget(req, res, next) {
     const round = await findOwnedRound(req);
-    if (!round) return roundNotFound(res);
+    if (!round) return refuseUpload(req, res, 404, 'Round not found.');
 
     const hole = round.score.find((h) => h.holeNumber === parseHoleNumber(req.params.holeNumber));
     const shot = hole && mongoose.isObjectIdOrHexString(req.params.shotId)
         ? hole.shots.id(req.params.shotId)
         : null;
-    if (!shot) return res.status(404).json({ error: 'Shot not found.' });
+    if (!shot) return refuseUpload(req, res, 404, 'Shot not found.');
 
     // Replacing a shot's video frees the old one's space
     const usedBytes = (await videoBytesUsed(req.user.id)) - (shot.videoBytes ?? 0);
-    if (usedBytes >= videos.USER_QUOTA_BYTES) return res.status(507).json({ error: QUOTA_FULL });
+    if (usedBytes >= videos.USER_QUOTA_BYTES) return refuseUpload(req, res, 507, QUOTA_FULL);
 
     await videos.ensureVideoDir();
     if ((await videos.freeDiskBytes()) < videos.MIN_FREE_DISK_BYTES) {
-        return res.status(507).json({ error: OUT_OF_SPACE });
+        return refuseUpload(req, res, 507, OUT_OF_SPACE);
     }
 
     req.videoTarget = { round, shot, usedBytes };
@@ -410,10 +431,10 @@ function receiveVideo(req, res, next) {
     receiveVideoFile(req, res, (err) => {
         if (!err) return next();
         if (err.code === 'LIMIT_FILE_SIZE') {
-            return res.status(413).json({ error: 'That video is too large. Swing videos can be up to 15 MB.' });
+            return refuseUpload(req, res, 413, 'That video is too large. Swing videos can be up to 15 MB.');
         }
         if (err instanceof multer.MulterError) {
-            return res.status(400).json({ error: 'Send one video file in a field named "video".' });
+            return refuseUpload(req, res, 400, 'Send one video file in a field named "video".');
         }
         return next(err);
     });

@@ -7,6 +7,8 @@
  *   const { token, user } = await api.login('alexmorgan', 'secret123')
  *   setToken(token)
  */
+import { File } from 'expo-file-system'
+
 import { request } from './http'
 import type {
   AuthResponse,
@@ -104,8 +106,10 @@ export const api = {
   /** #15 Upload a compressed swing video (≤ 10 s, 720p) for a logged shot. */
   uploadShotVideo: (roundId: string, holeNumber: number, shotId: string, file: VideoFile) => {
     const form = new FormData()
-    // React Native's FormData accepts { uri, name, type } objects for files.
-    form.append('video', file as unknown as Blob)
+    // Expo's fetch doesn't send React Native's { uri, name, type } file objects ("Unsupported
+    // FormDataPart implementation"). An expo-file-system File works: fetch reads its bytes, and
+    // its name and type (video/quicktime for the camera's .mov) go in the part's headers.
+    form.append('video', new File(file.uri) as unknown as Blob)
     return request<{ videoUrl: string }>(
       'POST',
       `/api/rounds/${id(roundId)}/holes/${holeNumber}/shots/${id(shotId)}/video`,
