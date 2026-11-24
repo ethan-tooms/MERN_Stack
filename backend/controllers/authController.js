@@ -46,8 +46,7 @@ exports.register = async (req, res) => {
     if(await User.findOne({ login: String(login) })){
         return res.status(409).json({ error: 'Login already exists'})
     }
-    // role is always 'user': a role sent in the body is ignored.
-    // The password is hashed by the pre('save') hook in models/User.js.
+    // The password is hashed
     // emailVerified: false + a code: login is refused until the code is entered.
     const { code, stored } = await newCode();
     const user = await User.create({
