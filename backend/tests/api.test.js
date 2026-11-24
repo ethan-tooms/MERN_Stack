@@ -9,6 +9,7 @@ import { toCourse } from '../utils/osm';
 
 let mongoServer;
 let app;
+let mailer;
 
 beforeAll(async () => {
   // A throwaway MongoDB that lives in memory for the length of the test run
@@ -24,6 +25,8 @@ beforeAll(async () => {
   // Load the app AFTER the environment is set up.
   // server.js only connects and listens when run directly, so this just loads the routes.
   app = require('../server');
+  // The same mailer object the controllers use, so it can be replaced with a fake
+  mailer = require('../utils/mailer');
 }, 120000);
 
 afterAll(async () => {
@@ -49,6 +52,20 @@ afterEach(() => {
   fetchSpy.mockRestore();
 });
 
+// Fake email: tests never send real email. Every email the API would send is
+// kept in sentEmails, so a test can read the code from it.
+let sentEmails;
+let mailSpy;
+beforeEach(() => {
+  sentEmails = [];
+  mailSpy = vi.spyOn(mailer, 'sendCodeEmail').mockImplementation(async (to, code, purpose) => {
+    sentEmails.push({ to, code, purpose });
+  });
+});
+afterEach(() => {
+  mailSpy.mockRestore();
+});
+
 // --- Helpers --------------------------------------------------------------
 
 const newUser = {
@@ -66,8 +83,18 @@ const login = (body) => request(app).post('/api/auth/login').send(body);
 
 const auth = (token) => ({ Authorization: `Bearer ${token}` });
 
-// Registers a user and returns their token
-const registerAndGetToken = async () => (await register()).body.token;
+// The code from the last email sent for this purpose ('verify' or 'reset')
+const lastCode = (purpose) => sentEmails.filter((e) => e.purpose === purpose).pop().code;
+
+// Registers a user and verifies their email with the emailed code, like a real user
+const registerVerified = async (overrides = {}) => {
+  await register(overrides);
+  const userLogin = overrides.login ?? newUser.login;
+  return request(app).post('/api/auth/verify-email').send({ login: userLogin, code: lastCode('verify') });
+};
+
+// Registers a verified user and returns their token
+const registerAndGetToken = async (overrides = {}) => (await registerVerified(overrides)).body.token;
 
 // Three courses: two near UCF, one in Winter Park
 const sampleCourses = [
@@ -152,13 +179,13 @@ describe('Health and general', () => {
 // --- Register -------------------------------------------------------------
 
 describe('POST /api/auth/register', () => {
-  test('creates a user and returns 201, a message, a token and the user', async () => {
+  test('creates a user and returns 201, a message and the user, not verified yet', async () => {
     const res = await register();
 
     expect(res.status).toBe(201);
-    expect(res.body.message).toBe('User successfully registered');
-    expect(res.body.token).toBeTypeOf('string');
+    expect(res.body.message).toBe('Account created. Check your email for a 6-digit code.');
     expect(res.body.user.login).toBe('tester');
+    expect(res.body.user.emailVerified).toBe(false);
   });
 
   test('never returns the password', async () => {
@@ -166,10 +193,38 @@ describe('POST /api/auth/register', () => {
     expect(res.body.user.password).toBeUndefined();
   });
 
-  test('the token belongs to the new user', async () => {
+  test('does not log the user in: no token until the email is verified', async () => {
     const res = await register();
-    const payload = jwt.verify(res.body.token, 'test-secret');
-    expect(payload.sub).toBe(res.body.user.id);
+    expect(res.body.token).toBeUndefined();
+  });
+
+  test('emails a 6-digit verification code to the new user', async () => {
+    await register();
+    expect(sentEmails.length).toBe(1);
+    expect(sentEmails[0].to).toBe('tester@example.com');
+    expect(sentEmails[0].purpose).toBe('verify');
+    expect(sentEmails[0].code).toMatch(/^\d{6}$/);
+  });
+
+  test('stores only a hash of the code, never the code itself', async () => {
+    await register();
+    const stored = await User.findOne({ login: 'tester' });
+    expect(stored.verifyCode.hash).not.toBe(lastCode('verify'));
+    expect(stored.verifyCode.hash).toMatch(/^\$2[aby]\$/);
+  });
+
+  test('returns 400 when the email is missing (the code is sent there)', async () => {
+    const res = await register({ email: undefined });
+    expect(res.status).toBe(400);
+    expect(await User.countDocuments()).toBe(0);
+  });
+
+  test('still creates the account if the email cannot be sent', async () => {
+    mailSpy.mockRejectedValue(new Error('smtp down'));
+    const res = await register();
+    expect(res.status).toBe(201);
+    expect(res.body.message).toMatch(/couldn't send/);
+    expect(await User.countDocuments({ login: 'tester' })).toBe(1);
   });
 
   test('stores a bcrypt hash, never the plain-text password', async () => {
@@ -205,7 +260,7 @@ describe('POST /api/auth/register', () => {
     test('returns the user in the shared shape, with the default bag', async () => {
     const res = await register();
     expect(Object.keys(res.body.user).sort()).toEqual(
-      ['bag', 'email', 'firstName', 'id', 'lastName', 'login', 'phone'].sort()
+      ['bag', 'email', 'emailVerified', 'firstName', 'id', 'lastName', 'login', 'phone'].sort()
     );
     expect(res.body.user.bag.length).toBe(13);
   });
@@ -238,7 +293,7 @@ describe('POST /api/auth/register', () => {
 
 describe('POST /api/auth/login', () => {
   test('logs in with the right password: 200, token and user with email', async () => {
-    await register();
+    await registerVerified();
     const res = await login({ login: 'tester', password: 'secret123' });
 
     expect(res.status).toBe(200);
@@ -247,6 +302,21 @@ describe('POST /api/auth/login', () => {
     expect(res.body.user.login).toBe('tester');
     expect(res.body.user.email).toBe('tester@example.com');
     expect(res.body.user.password).toBeUndefined();
+  });
+
+  test('returns 403 for the right password when the email is not verified', async () => {
+    await register();
+    const res = await login({ login: 'tester', password: 'secret123' });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe('Please verify your email before logging in.');
+    expect(res.body.token).toBeUndefined();
+  });
+
+  test('a user saved before email verification existed (no emailVerified field) can log in', async () => {
+    await register();
+    await User.collection.updateOne({ login: 'tester' }, { $unset: { emailVerified: '' } });
+    const res = await login({ login: 'tester', password: 'secret123' });
+    expect(res.status).toBe(200);
   });
 
   test('returns 401 for a wrong password', async () => {
@@ -274,7 +344,7 @@ describe('POST /api/auth/login', () => {
   });
   
   test('returns the same user shape as register, with bag and phone', async () => {
-    await register({ phone: '4075550100' });
+    await registerVerified({ phone: '4075550100' });
     const res = await login({ login: 'tester', password: 'secret123' });
     expect(res.body.user.id).toBeDefined();
     expect(res.body.user.phone).toBe('(407) 555-0100');
@@ -282,12 +352,250 @@ describe('POST /api/auth/login', () => {
     expect(res.body.user.role).toBeUndefined();
   });
   test('returns the same user shape as register, with bag and phone', async () => {
-    await register({ phone: '4075550100' });
+    await registerVerified({ phone: '4075550100' });
     const res = await login({ login: 'tester', password: 'secret123' });
     expect(res.body.user.id).toBeDefined();
     expect(res.body.user.phone).toBe('(407) 555-0100');
     expect(res.body.user.bag.length).toBe(13);
     expect(res.body.user.role).toBeUndefined();
+  });
+});
+
+// --- Email verification ---------------------------------------------------
+
+const verify = (body) => request(app).post('/api/auth/verify-email').send(body);
+const resend = (body) => request(app).post('/api/auth/resend-code').send(body);
+
+describe('POST /api/auth/verify-email', () => {
+  test('the emailed code verifies the account and logs the user in', async () => {
+    await register();
+    const res = await verify({ login: 'tester', code: lastCode('verify') });
+
+    expect(res.status).toBe(200);
+    expect(res.body.message).toBe('Email verified.');
+    expect(res.body.user.emailVerified).toBe(true);
+    const payload = jwt.verify(res.body.token, 'test-secret');
+    expect(payload.sub).toBe(res.body.user.id);
+  });
+
+  test('after verifying, login works', async () => {
+    await registerVerified();
+    const res = await login({ login: 'tester', password: 'secret123' });
+    expect(res.status).toBe(200);
+  });
+
+  test('removes the code once it is used, so it works only once', async () => {
+    await register();
+    const code = lastCode('verify');
+    await verify({ login: 'tester', code });
+    const stored = await User.findOne({ login: 'tester' });
+    expect(stored.verifyCode).toBeUndefined();
+
+    const again = await verify({ login: 'tester', code });
+    expect(again.status).toBe(400);
+  });
+
+  test('returns 400 for a wrong code, and the account stays unverified', async () => {
+    await register();
+    const wrong = lastCode('verify') === '000000' ? '111111' : '000000';
+    const res = await verify({ login: 'tester', code: wrong });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/wrong or has expired/);
+    expect((await User.findOne({ login: 'tester' })).emailVerified).toBe(false);
+  });
+
+  test('returns 400 for an expired code', async () => {
+    await register();
+    await User.updateOne({ login: 'tester' }, { 'verifyCode.expiresAt': new Date(Date.now() - 1000) });
+    const res = await verify({ login: 'tester', code: lastCode('verify') });
+    expect(res.status).toBe(400);
+  });
+
+  test('locks the code after 5 wrong tries, even the right code stops working', async () => {
+    await register();
+    const right = lastCode('verify');
+    const wrong = right === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i++) {
+      await verify({ login: 'tester', code: wrong });
+    }
+    const res = await verify({ login: 'tester', code: right });
+    expect(res.status).toBe(400);
+  });
+
+  test('gives an unknown login the same 400 as a bad code', async () => {
+    const res = await verify({ login: 'nobody', code: '123456' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/wrong or has expired/);
+  });
+
+  test('returns 400 for an account that is already verified', async () => {
+    await registerVerified();
+    const res = await verify({ login: 'tester', code: '123456' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/already verified/);
+  });
+
+  test('returns 400 when a field is missing or not text', async () => {
+    for (const body of [{ login: 'tester' }, { code: '123456' }, { login: { $ne: null }, code: '123456' }]) {
+      const res = await verify(body);
+      expect(res.status).toBe(400);
+    }
+  });
+});
+
+describe('POST /api/auth/resend-code', () => {
+  test('sends a new code, and the new code works', async () => {
+    await register();
+    const res = await resend({ login: 'tester' });
+    expect(res.status).toBe(200);
+    expect(sentEmails.length).toBe(2);
+
+    const ok = await verify({ login: 'tester', code: lastCode('verify') });
+    expect(ok.status).toBe(200);
+  });
+
+  test('the new code replaces the old one', async () => {
+    await register();
+    const first = lastCode('verify');
+    await resend({ login: 'tester' });
+    if (lastCode('verify') !== first) {
+      const res = await verify({ login: 'tester', code: first });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  test('gives the same answer for an unknown login, and sends nothing', async () => {
+    const res = await resend({ login: 'nobody' });
+    expect(res.status).toBe(200);
+    expect(res.body.message).toBe('If this account needs verifying, a new code has been sent.');
+    expect(sentEmails.length).toBe(0);
+  });
+
+  test('sends nothing to an account that is already verified', async () => {
+    await registerVerified();
+    sentEmails.length = 0;
+    await resend({ login: 'tester' });
+    expect(sentEmails.length).toBe(0);
+  });
+
+  test('returns 502 if the email cannot be sent', async () => {
+    await register();
+    mailSpy.mockRejectedValue(new Error('smtp down'));
+    const res = await resend({ login: 'tester' });
+    expect(res.status).toBe(502);
+  });
+
+  test('returns 400 when the login is missing', async () => {
+    const res = await resend({});
+    expect(res.status).toBe(400);
+  });
+});
+
+// --- Password reset -------------------------------------------------------
+
+const forgot = (body) => request(app).post('/api/auth/forgot-password').send(body);
+const reset = (body) => request(app).post('/api/auth/reset-password').send(body);
+
+describe('POST /api/auth/forgot-password', () => {
+  test('emails a 6-digit reset code to the account email', async () => {
+    await registerVerified();
+    const res = await forgot({ login: 'tester' });
+    expect(res.status).toBe(200);
+    const email = sentEmails.pop();
+    expect(email.to).toBe('tester@example.com');
+    expect(email.purpose).toBe('reset');
+    expect(email.code).toMatch(/^\d{6}$/);
+  });
+
+  test('gives the same answer for an unknown login, and sends nothing', async () => {
+    const res = await forgot({ login: 'nobody' });
+    expect(res.status).toBe(200);
+    expect(res.body.message).toBe('If this account exists, a reset code has been sent to its email.');
+    expect(sentEmails.length).toBe(0);
+  });
+
+  test('returns 502 if the email cannot be sent', async () => {
+    await registerVerified();
+    mailSpy.mockRejectedValue(new Error('smtp down'));
+    const res = await forgot({ login: 'tester' });
+    expect(res.status).toBe(502);
+  });
+
+  test('returns 400 when the login is missing', async () => {
+    const res = await forgot({});
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('POST /api/auth/reset-password', () => {
+  test('the emailed code sets a new password: the new one works, the old one does not', async () => {
+    await registerVerified();
+    await forgot({ login: 'tester' });
+    const res = await reset({ login: 'tester', code: lastCode('reset'), password: 'newpass456' });
+    expect(res.status).toBe(200);
+    expect(res.body.message).toBe('Password updated. You can log in now.');
+
+    expect((await login({ login: 'tester', password: 'newpass456' })).status).toBe(200);
+    expect((await login({ login: 'tester', password: 'secret123' })).status).toBe(401);
+  });
+
+  test('stores the new password as a bcrypt hash', async () => {
+    await registerVerified();
+    await forgot({ login: 'tester' });
+    await reset({ login: 'tester', code: lastCode('reset'), password: 'newpass456' });
+    const stored = await User.findOne({ login: 'tester' });
+    expect(stored.password).not.toBe('newpass456');
+    expect(stored.password).toMatch(/^\$2[aby]\$/);
+  });
+
+  test('the code works only once', async () => {
+    await registerVerified();
+    await forgot({ login: 'tester' });
+    const code = lastCode('reset');
+    await reset({ login: 'tester', code, password: 'newpass456' });
+    const again = await reset({ login: 'tester', code, password: 'other789' });
+    expect(again.status).toBe(400);
+  });
+
+  test('also verifies the email of an unverified account (the code came by email)', async () => {
+    await register();
+    await forgot({ login: 'tester' });
+    await reset({ login: 'tester', code: lastCode('reset'), password: 'newpass456' });
+    expect((await login({ login: 'tester', password: 'newpass456' })).status).toBe(200);
+  });
+
+  test('returns 400 for a wrong code, and the password does not change', async () => {
+    await registerVerified();
+    await forgot({ login: 'tester' });
+    const wrong = lastCode('reset') === '000000' ? '111111' : '000000';
+    const res = await reset({ login: 'tester', code: wrong, password: 'newpass456' });
+    expect(res.status).toBe(400);
+    expect((await login({ login: 'tester', password: 'secret123' })).status).toBe(200);
+  });
+
+  test('returns 400 when no reset was asked for', async () => {
+    await registerVerified();
+    const res = await reset({ login: 'tester', code: '123456', password: 'newpass456' });
+    expect(res.status).toBe(400);
+  });
+
+  test('returns 400 for an expired code', async () => {
+    await registerVerified();
+    await forgot({ login: 'tester' });
+    await User.updateOne({ login: 'tester' }, { 'resetCode.expiresAt': new Date(Date.now() - 1000) });
+    const res = await reset({ login: 'tester', code: lastCode('reset'), password: 'newpass456' });
+    expect(res.status).toBe(400);
+  });
+
+  test('returns 400 when a field is missing or not text', async () => {
+    for (const body of [
+      { login: 'tester', code: '123456' },
+      { login: 'tester', password: 'x' },
+      { login: 'tester', code: '123456', password: { $ne: null } }
+    ]) {
+      const res = await reset(body);
+      expect(res.status).toBe(400);
+    }
   });
 });
 
@@ -1116,7 +1424,7 @@ describe('DELETE /api/rounds/:id', () => {
 describe('Rounds belong to one user', () => {
   test('another user gets 404 (not 403) on every round route, and nothing changes', async () => {
     const { token, round } = await startRound();
-    const other = (await register({ login: 'other', email: 'other@example.com' })).body.token;
+    const other = await registerAndGetToken({ login: 'other', email: 'other@example.com' });
     const url = `/api/rounds/${round._id}`;
  
     const attempts = [

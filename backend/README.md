@@ -30,6 +30,11 @@ Set in `backend/.env`. Never commit this file.
 | `JWT_SECRET` | Signs login tokens. Long and random; the server won't start without it | output of `openssl rand -hex 32` |
 | `JWT_EXPIRES_IN` | How long a login lasts (optional, default `1h`) | `1h`, `7d` |
 | `PORT` | Port the API listens on (optional, default `5000`) | `5000` |
+| `SMTP_USER` | Gmail address the verification and reset codes are sent from | `pinpointgolf.team@gmail.com` |
+| `SMTP_PASS` | A Google **App Password** for that account (not its normal password, see below) | 16 letters |
+| `SMTP_FROM` | Sender address shown in the email (optional, defaults to `SMTP_USER`) | `pinpointgolf.team@gmail.com` |
+
+Without `SMTP_USER` / `SMTP_PASS` no email is sent: the codes are printed in the server log instead, so everything still works on a laptop. Set them on the droplet.
 
 ## Scripts
 
@@ -52,7 +57,6 @@ backend/
 │   ├── users.js         /api/users
 │   ├── courses.js       /api/courses
 │   ├── rounds.js        /api/rounds
-│   ├── stats.js         /api/stats
 │   └── docs.js          /api/docs (Swagger UI)
 ├── controllers/         the logic for each route
 ├── models/              Mongoose schemas: User, Course, Round
@@ -62,10 +66,13 @@ backend/
 ├── utils/
 │   ├── toUser.js        the user object every route returns (never the password)
 │   ├── validate.js      email, phone and bag checks, and the list of clubs
-│   └── geo.js           reads lat / lng, builds the "closest first" query
+│   ├── geo.js           reads lat / lng, builds the "closest first" query
+│   ├── osm.js           OpenStreetMap: course search (Photon) and holes (Overpass)
+│   ├── codes.js         6-digit email codes: create, hash, check
+│   └── mailer.js        sends the codes by email (Gmail)
 ├── seed/courses.js      course data
 ├── openapi.yaml         the API documentation
-└── tests/api.test.js    automated tests
+└── tests/               automated tests (api.test.js, osm.test.js)
 ```
 
 A request goes **route → (requireAuth) → controller → model → database**.
@@ -77,18 +84,22 @@ Full details, request bodies and every response are in `/api/docs`.
 | Method | Route | Login needed | Does |
 |---|---|---|---|
 | GET | `/api/health` | | Checks the API is running |
-| POST | `/api/auth/register` | | Creates an account and returns a token |
-| POST | `/api/auth/login` | | Logs in and returns a token |
+| POST | `/api/auth/register` | | Creates an account and emails a 6-digit code. No token until the email is verified |
+| POST | `/api/auth/verify-email` | | Checks the code: verifies the email and logs in (returns a token) |
+| POST | `/api/auth/resend-code` | | Emails a new verification code |
+| POST | `/api/auth/login` | | Logs in and returns a token. 403 until the email is verified |
+| POST | `/api/auth/forgot-password` | | Emails a password reset code |
+| POST | `/api/auth/reset-password` | | Sets a new password with the reset code |
 | GET | `/api/auth/me` | ✅ | Returns the logged-in user |
 | PATCH | `/api/users/me` | ✅ | Updates the logged-in user's profile |
 | GET | `/api/courses` | | All courses, A to Z |
 | GET | `/api/courses/nearby` | | The 10 nearest courses to `?lat=&lng=`, with `distanceMeters` (`maxDistance` in meters, default 80000) |
-| GET | `/api/courses/search` | | Up to 10 courses whose name contains `?q=` (2+ characters). With `lat` / `lng`: within ~100 km, closest first |
-| GET | `/api/courses/:id` | | One course with its holes |
+| GET | `/api/courses/search` | | Up to 10 courses whose name contains `?q=` (2+ characters). With `lat` / `lng`: within ~100 km, closest first. Also searches OpenStreetMap |
+| GET | `/api/courses/:id` | | One course with its holes (loaded from OpenStreetMap on a course's first visit) |
 
 ### The user object
 
-Register, login, `/api/auth/me` and `PATCH /api/users/me` all return the same user (built by `utils/toUser.js`):
+Register, verify-email, login, `/api/auth/me` and `PATCH /api/users/me` all return the same user (built by `utils/toUser.js`):
 
 ```json
 {
@@ -98,23 +109,57 @@ Register, login, `/api/auth/me` and `PATCH /api/users/me` all return the same us
   "lastName": "Aedo",
   "email": "cs@ucf.edu",
   "phone": "(407) 555-0100",
-  "bag": ["Driver", "3W", "5W", "4H", "5i", "6i", "7i", "8i", "9i", "PW", "GW", "SW", "LW"]
+  "bag": ["Driver", "3W", "5W", "4H", "5i", "6i", "7i", "8i", "9i", "PW", "GW", "SW", "LW"],
+  "emailVerified": true
 }
 ```
 
 - `phone` is optional. Any format with 10 digits is accepted and saved as `(xxx) xxx-xxxx`.
 - `bag` is the user's clubs in bag order: 1 to 14 different clubs from the list in `utils/validate.js`. New users get the 13 above.
-- The password and role are never returned.
+- `emailVerified` is `false` between register and verify-email.
+- The password, role and email codes are never returned.
 
 ## Authentication
 
-Register and login return a token. Send it with every request marked "Login needed":
+Verify-email and login return a token (register doesn't: the email must be verified first). Send it with every request marked "Login needed":
 
 ```text
 Authorization: Bearer <token>
 ```
 
 The token holds the user's id, so protected routes always act on **the logged-in user**: a route never takes a user id from the URL or the body. A missing, invalid or expired token returns **401**, and the web app logs the user out on any 401.
+
+### Email verification and password reset
+
+Both use a 6-digit code sent by email (`utils/codes.js`, `utils/mailer.js`):
+
+1. **Register** creates the account with `emailVerified: false` and emails a code. Login answers **403** until the email is verified.
+2. **Verify-email** `{ login, code }` checks the code, marks the email verified and returns a token. **Resend-code** `{ login }` emails a new one.
+3. **Forgot-password** `{ login }` emails a reset code. **Reset-password** `{ login, code, password }` sets the new password; the user then logs in with it.
+
+Codes expire after 15 minutes, work only once, and stop working after 5 wrong tries. Only a bcrypt hash of each code is saved. Every bad code gets the same message, and resend / forgot always give the same answer, so none of these reveal which logins exist.
+
+Users saved before verification existed (like the seed users `johnaedo` and `test`) have no `emailVerified` field; the model's default (`true`) applies to them, so they can still log in.
+
+**Setting up the Gmail account** (once, for `SMTP_USER` / `SMTP_PASS`):
+1. Use a team Gmail account and turn on **2-Step Verification** (Google Account → Security).
+2. Google Account → Security → **App passwords** → create one (name it "PinPoint"). Google shows a 16-letter password once.
+3. Put the address in `SMTP_USER` and those 16 letters (without spaces) in `SMTP_PASS`, in `backend/.env` and in the droplet's `/opt/pinpoint-api/.env` (then `systemctl --user restart pinpoint-api`).
+
+Gmail allows about 500 emails a day, plenty for this project.
+
+## Courses from OpenStreetMap
+
+Courses aren't only the seeded ones: the API finds them on OpenStreetMap and saves them in `courses` (`utils/osm.js`). The apps only ever call our API.
+
+| When | Service | Saves |
+|---|---|---|
+| `GET /api/courses/search` has fewer than 10 matches in our database | Photon (search, under 1 s) | name, OSM id, location, address parts, website; `holesStatus: "not-loaded"` |
+| `GET /api/courses/:id` on a course with `holesStatus: "not-loaded"` | Overpass (map data, a few seconds) | each hole's number, par and yards; `holesStatus` becomes `complete`, `partial` or `none` |
+
+- A course is saved once per OpenStreetMap id (unique index on `osm.type` + `osm.id`); a course already saved is never overwritten.
+- If OpenStreetMap is slow or down, the API answers from our own courses instead of failing.
+- OpenStreetMap's license requires showing **"© OpenStreetMap contributors"** wherever these courses appear in the apps.
 
 ## Errors
 
@@ -130,15 +175,17 @@ The web app shows `error` to the user, so messages are written for people.
 |---|---|
 | 400 | Bad input: a missing field, a wrong type, or a body that isn't valid JSON |
 | 401 | Not logged in, or the token is invalid or expired |
+| 403 | Right password, but the email isn't verified yet |
 | 404 | The thing asked for doesn't exist |
 | 409 | Already exists (login taken) |
 | 500 | Something broke on the server |
+| 502 | An email (verification or reset code) couldn't be sent |
 
 Controllers can let errors throw: Express 5 passes them to `middleware/errorHandler.js`, which sends the JSON response.
 
 ## Testing
 
-**Automated tests** use a temporary in-memory database, so they never touch Atlas:
+**Automated tests** use a temporary in-memory database, so they never touch Atlas. They never send real email or call OpenStreetMap either: both are replaced with fakes.
 
 ```bash
 npm test
@@ -146,7 +193,7 @@ npm test
 
 The first run downloads a small MongoDB (about a minute).
 
-**Bruno:** the collection is in `api-tests/` at the root of the repo. Open it in Bruno, choose the **Development** (localhost) or **Production** (live site) environment, and run the collection. Register → Login saves the token for the protected requests.
+**Bruno:** the collection is in `api-tests/` at the root of the repo. Open it in Bruno, choose the **Development** (localhost) or **Production** (live site) environment, and run the collection. Login uses the verified account in the environment (`loginUser` / `loginPassword`, the seed user `test`) and saves the token for the protected requests. Register creates a throwaway, unverified account that the email requests use; Bruno can't read the emailed code, so the code requests check the error cases.
 
 ## Deploying
 

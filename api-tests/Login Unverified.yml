@@ -1,0 +1,36 @@
+info:
+  name: Login Unverified
+  type: http
+  seq: 21
+
+http:
+  method: POST
+  url: "{{baseURL}}/api/auth/login"
+  body:
+    type: json
+    data: |-
+      {
+        "login": "{{newLogin}}",
+        "password": "{{newPassword}}"
+      }
+  auth: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("responds 403 until the email is verified", function () {
+          expect(res.getStatus()).to.equal(403);
+        });
+
+        test("no token is returned", function () {
+          expect(res.getBody()).to.not.have.property("token");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: The right password for the user from Register, but their email isn't verified yet. Run Register first.
