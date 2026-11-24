@@ -1,0 +1,29 @@
+info:
+  name: Nearby Far Longitude
+  type: http
+  seq: 15
+
+http:
+  method: GET
+  url: "{{baseURL}}/api/courses/nearby?lat=21.3&lng=-157.8"
+  auth: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("responds 200 for a longitude past 90 (Hawaii)", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+
+        test("returns an array (empty is fine: no seeded courses there)", function () {
+          expect(res.getBody()).to.be.an("array");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: Longitude goes to ±180. Guards against the ±90 bug in parseLocation.

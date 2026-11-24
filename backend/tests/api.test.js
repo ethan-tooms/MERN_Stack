@@ -1,10 +1,11 @@
-import { describe, test, beforeAll, afterAll, afterEach, expect } from 'vitest';
+import { describe, test, beforeAll, afterAll, beforeEach, afterEach, expect, vi } from 'vitest';
 import request from 'supertest';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { User, Course } from '../models';
 import { CLUBS, isValidEmail, normalizePhone, isValidBag } from '../utils/validate';
+import { toCourse } from '../utils/osm';
 
 let mongoServer;
 let app;
@@ -36,6 +37,16 @@ afterEach(async () => {
   // Every test starts from an empty database
   await User.deleteMany({});
   await Course.deleteMany({});
+});
+
+// Fake OpenStreetMap: tests never call the real Photon service.
+// By default Photon finds nothing; a test can give it its own answer.
+let fetchSpy;
+beforeEach(() => {
+  fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(photonAnswer([]));
+});
+afterEach(() => {
+  fetchSpy.mockRestore();
 });
 
 // --- Helpers --------------------------------------------------------------
@@ -90,6 +101,23 @@ const seedCourses = () => Course.insertMany(sampleCourses);
 
 // UCF main campus
 const UCF = { lat: 28.6024, lng: -81.2001 };
+
+// What Photon sends back: a GeoJSON FeatureCollection
+const photonAnswer = (features) => ({
+  ok: true,
+  json: async () => ({ type: 'FeatureCollection', features })
+});
+
+// One golf course as Photon describes it
+const photonCourse = (name, id, lng, lat, extra = {}) => ({
+  type: 'Feature',
+  geometry: { type: 'Point', coordinates: [lng, lat] },
+  properties: {
+    name, osm_type: 'W', osm_id: id,
+    housenumber: '100', street: 'Golf Rd', city: 'Orlando', state: 'Florida', postcode: '32816',
+    ...extra
+  }
+});
 
 // --- Health and general ---------------------------------------------------
 
@@ -1067,5 +1095,185 @@ describe('Rounds belong to one user', () => {
     const res = await request(app).get('/api/rounds/not-an-id').set(auth(token));
     expect(res.status).toBe(404);
     expect(res.body.error).toBe('Round not found.');
+  });
+});
+
+// --- Course search with OpenStreetMap -------------------------------------
+
+describe('Course search with OpenStreetMap (Photon)', () => {
+  test('saves and returns courses Photon finds that we did not have', async () => {
+    fetchSpy.mockResolvedValue(photonAnswer([photonCourse('Bay Hill Club', 111, -81.51, 28.46)]));
+
+    const res = await request(app).get('/api/courses/search?q=bay');
+    expect(res.status).toBe(200);
+    expect(res.body.map((c) => c.courseName)).toEqual(['Bay Hill Club']);
+
+    const saved = await Course.findOne({ 'osm.id': 111 });
+    expect(saved.osm.type).toBe('way');
+    expect(saved.holesStatus).toBe('not-loaded');
+    expect(saved.address).toBe('100 Golf Rd, Orlando, Florida 32816');
+  });
+
+  test('searching again does not save the same course twice', async () => {
+    fetchSpy.mockResolvedValue(photonAnswer([photonCourse('Bay Hill Club', 111, -81.51, 28.46)]));
+    await request(app).get('/api/courses/search?q=bay');
+    await request(app).get('/api/courses/search?q=bay');
+    expect(await Course.countDocuments({ 'osm.id': 111 })).toBe(1);
+  });
+
+  test('a course already saved keeps its data', async () => {
+    await Course.create({
+      courseName: 'Bay Hill Club', osm: { type: 'way', id: 111 },
+      location: { type: 'Point', coordinates: [-81.51, 28.46] },
+      holesStatus: 'complete', holes: [{ number: 1, par: 4 }]
+    });
+    fetchSpy.mockResolvedValue(photonAnswer([photonCourse('Bay Hill Club', 111, -81.51, 28.46)]));
+
+    await request(app).get('/api/courses/search?q=bay');
+    const saved = await Course.findOne({ 'osm.id': 111 });
+    expect(saved.holesStatus).toBe('complete');
+    expect(saved.holes.length).toBe(1);
+  });
+
+  test('with a location: Photon results come back closest first with distanceMeters', async () => {
+    await seedCourses();
+    fetchSpy.mockResolvedValue(photonAnswer([photonCourse('Twin Pines Golf', 222, -81.21, 28.61)]));
+
+    const res = await request(app).get(`/api/courses/search?q=twin&lat=${UCF.lat}&lng=${UCF.lng}`);
+    expect(res.body.map((c) => c.courseName)).toEqual(['Twin Pines Golf', 'Twin Rivers Golf Club']);
+    expect(Number.isInteger(res.body[0].distanceMeters)).toBe(true);
+  });
+
+  test('asks Photon for golf courses only, names the app, and limits the area when a location is sent', async () => {
+    await request(app).get(`/api/courses/search?q=bay&lat=${UCF.lat}&lng=${UCF.lng}`);
+    const [url, options] = fetchSpy.mock.calls[0];
+    expect(url).toContain('osm_tag=leisure%3Agolf_course');
+    expect(url).toContain('bbox=');
+    expect(options.headers['User-Agent']).toContain('PinPointGolf');
+  });
+
+  test('does not ask Photon when the database already has 10 matches', async () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      courseName: `Golf ${i}`,
+      location: { type: 'Point', coordinates: [UCF.lng + i * 0.001, UCF.lat] }
+    }));
+    await Course.insertMany(many);
+    await request(app).get('/api/courses/search?q=golf');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  test('if Photon is down, search still answers from our own courses', async () => {
+    await seedCourses();
+    fetchSpy.mockRejectedValue(new Error('network down'));
+    const res = await request(app).get('/api/courses/search?q=twin');
+    expect(res.status).toBe(200);
+    expect(res.body.map((c) => c.courseName)).toEqual(['Twin Rivers Golf Club']);
+  });
+
+  test('if Photon answers with an error status, search still works', async () => {
+    await seedCourses();
+    fetchSpy.mockResolvedValue({ ok: false, json: async () => ({}) });
+    const res = await request(app).get('/api/courses/search?q=twin');
+    expect(res.status).toBe(200);
+  });
+
+  test('skips Photon results without a name', async () => {
+    fetchSpy.mockResolvedValue(photonAnswer([photonCourse(undefined, 333, -81.5, 28.5)]));
+    await request(app).get('/api/courses/search?q=golf');
+    expect(await Course.countDocuments()).toBe(0);
+  });
+});
+
+describe('utils/osm toCourse', () => {
+  test('turns a Photon result into a course', () => {
+    const c = toCourse(photonCourse('Bay Hill Club', 111, -81.51, 28.46));
+    expect(c.courseName).toBe('Bay Hill Club');
+    expect(c.osm).toEqual({ type: 'way', id: 111 });
+    expect(c.location.coordinates).toEqual([-81.51, 28.46]);
+    expect(c.address).toBe('100 Golf Rd, Orlando, Florida 32816');
+  });
+
+  test('leaves out missing address parts', () => {
+    const c = toCourse(photonCourse('X', 1, 0, 0, { housenumber: undefined, street: undefined }));
+    expect(c.address).toBe('Orlando, Florida 32816');
+  });
+});
+
+// --- Holes from OpenStreetMap (Overpass) -----------------------------------
+
+// What Overpass sends back: one way per hole, tee to green
+const overpassAnswer = (elements) => ({
+  ok: true,
+  json: async () => ({ elements })
+});
+const overpassHole = (ref, par) => ({
+  type: 'way',
+  tags: { golf: 'hole', ref: String(ref), par: String(par) },
+  geometry: [{ lat: 28.57, lon: -81.39 }, { lat: 28.5733, lon: -81.39 }]
+});
+const eighteenHoles = () => Array.from({ length: 18 }, (_, i) => overpassHole(i + 1, 4));
+
+// A course saved from Photon: OSM identity, no holes yet
+const createOsmCourse = () => Course.create({
+  courseName: 'Dubsdread Golf Course',
+  osm: { type: 'way', id: 999 },
+  location: { type: 'Point', coordinates: [-81.39, 28.57] },
+  holesStatus: 'not-loaded',
+  holes: []
+});
+
+describe('GET /api/courses/:id loads holes from OpenStreetMap', () => {
+  test('first visit to a not-loaded course: loads the holes, saves them, returns them', async () => {
+    const course = await createOsmCourse();
+    fetchSpy.mockResolvedValue(overpassAnswer(eighteenHoles()));
+
+    const res = await request(app).get(`/api/courses/${course._id}`);
+    expect(res.status).toBe(200);
+    expect(res.body.holesStatus).toBe('complete');
+    expect(res.body.holes.length).toBe(18);
+    expect(res.body.numberOfHoles).toBe(18);
+    expect(res.body.par).toBe(72);
+
+    const saved = await Course.findById(course._id);
+    expect(saved.holesStatus).toBe('complete');
+    expect(saved.holes.length).toBe(18);
+  });
+
+  test('second visit does not ask Overpass again', async () => {
+    const course = await createOsmCourse();
+    fetchSpy.mockResolvedValue(overpassAnswer(eighteenHoles()));
+
+    await request(app).get(`/api/courses/${course._id}`);
+    await request(app).get(`/api/courses/${course._id}`);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test('Overpass down: still 200, and the course stays not-loaded so it is retried', async () => {
+    const course = await createOsmCourse();
+    fetchSpy.mockRejectedValue(new Error('network down'));
+
+    const res = await request(app).get(`/api/courses/${course._id}`);
+    expect(res.status).toBe(200);
+    expect(res.body.holes).toEqual([]);
+
+    const saved = await Course.findById(course._id);
+    expect(saved.holesStatus).toBe('not-loaded');
+  });
+
+  test('OSM has no holes for the course: saved as none, not retried', async () => {
+    const course = await createOsmCourse();
+    fetchSpy.mockResolvedValue(overpassAnswer([]));
+
+    const res = await request(app).get(`/api/courses/${course._id}`);
+    expect(res.body.holesStatus).toBe('none');
+    await request(app).get(`/api/courses/${course._id}`);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test('a course that already has its holes never calls Overpass', async () => {
+    const [course] = await seedCourses();
+    const res = await request(app).get(`/api/courses/${course._id}`);
+    expect(res.status).toBe(200);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
