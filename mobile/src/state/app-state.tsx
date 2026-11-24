@@ -1,18 +1,21 @@
 /**
- * App state.
- * - Connected to the backend: sign in (#2), register (#1), restoring a saved sign-in (#3).
- * - Still sample data: courses, rounds, profile edits. Each of those actions notes the API request
- *   (docs/API_REQUESTS.md) it turns into once the backend route is built.
+ * App state. Everything is saved on the server (request numbers match docs/API_REQUESTS.md):
+ * - Sign in (#2), register (#1), restoring a saved sign-in (#3), profile and bag edits (#4).
+ * - Rounds: start (#8), save a hole (#9), log a shot (#10), finish (#11), discard / delete (#12),
+ *   and the finished rounds list (#13), loaded after sign-in.
+ * - Nearby courses (#5) and course search (#6) are loaded by the Courses screen itself.
+ * Shots and hole scores show at once and are then confirmed by the server; if the server
+ * refuses, the change is undone and the reason is shown as a notice.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 
-import { api, configureApi, setToken } from '@/api'
-import type { Club, Course, NewShot, ProfileUpdate, RegisterInput, Round, User } from '@/api'
-import { defaultBag, defaultPars, sampleCourses, sampleRounds } from '@/data/sample'
+import { api, ApiError, configureApi, setToken } from '@/api'
+import type { Course, NewShot, ProfileUpdate, RegisterInput, Round, Shot, User } from '@/api'
+import { defaultBag } from '@/data/sample'
 import { clearToken, loadToken, saveToken } from '@/lib/session'
 
-/** Live API by default. For a backend on your laptop set EXPO_PUBLIC_API_URL=http://<laptop-ip>:5000 */
-const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://mern.pinpointgolf.xyz'
+/** Live API by default. For a backend on your laptop set EXPO_PUBLIC_API_URL=http://<laptop-ip>:5050 */
+const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://pinpointgolf.duckdns.org'
 configureApi({ baseUrl: API_URL })
 
 /** The backend returns `id` (login, me) or `_id` (register), and no `bag` yet. */
@@ -31,6 +34,7 @@ type AppState = {
   user: User | null
   /** false until a saved sign-in has been checked on launch */
   ready: boolean
+  /** Courses a round was started at (scoring reads hole yards from here). */
   courses: Course[]
   rounds: Round[]
   active: Round | null
@@ -43,14 +47,30 @@ type AppState = {
   /** Throws ApiError (e.g. 409 "Login already exists"). */
   register: (input: RegisterInput) => Promise<void>
   signOut: () => void
-  updateProfile: (changes: ProfileUpdate) => void
-  startRound: (course: Course) => void
+  /** Shows the change at once; throws ApiError (and undoes it) if the server refuses. */
+  updateProfile: (changes: ProfileUpdate) => Promise<void>
+  /** Throws ApiError if the round couldn't be started. */
+  startRound: (course: Course) => Promise<void>
   setHole: (index: number) => void
   logShot: (shot: NewShot) => void
   saveHole: (strokes: number, putts: number) => void
-  finishRound: () => void
-  discardRound: () => void
-  deleteRound: (id: string) => void
+  /** true when the round was saved (or there was nothing to save); false shows a notice. */
+  finishRound: () => Promise<boolean>
+  discardRound: () => Promise<boolean>
+  deleteRound: (id: string) => Promise<boolean>
+}
+
+/** The message to show people for a failed request. */
+const errorText = (e: unknown) =>
+  e instanceof ApiError ? e.message : 'Something went wrong. Please try again.'
+
+/** #12 Delete a round on the server. One that's already gone (404) counts as deleted. */
+async function deleteOnServer(id: string) {
+  try {
+    await api.deleteRound(id)
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 404)) throw e
+  }
 }
 
 const Ctx = createContext<AppState | null>(null)
@@ -68,7 +88,8 @@ const totals = (r: Round): Round => {
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [ready, setReady] = useState(false)
-  const [rounds, setRounds] = useState<Round[]>(sampleRounds)
+  const [courses, setCourses] = useState<Course[]>([])
+  const [rounds, setRounds] = useState<Round[]>([])
   const [active, setActive] = useState<Round | null>(null)
   const [hole, setHole] = useState(0)
   const [notice, setNotice] = useState('')
@@ -81,7 +102,27 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     clearToken()
     setUser(null)
     setActive(null)
+    setRounds([])
+    setCourses([])
   }, [])
+
+  // #13 After sign-in (or a restored sign-in): the user's finished rounds, newest first.
+  const userId = user?.id
+  useEffect(() => {
+    if (!userId) return
+    let cancelled = false
+    api
+      .listRounds()
+      .then((list) => {
+        if (!cancelled) setRounds(list)
+      })
+      .catch((e) => {
+        if (!cancelled) setNotice(`Couldn't load your rounds. ${errorText(e)}`)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [userId])
 
   // Any 401 from the server (expired or invalid token) signs the user out.
   useEffect(() => {
@@ -132,109 +173,160 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setUser(toUser(res.user as ServerUser))
   }, [])
 
-  // #4 api.updateProfile
-  const updateProfile = useCallback((changes: ProfileUpdate) => {
-    setUser((u) => (u ? { ...u, ...changes, bag: (changes.bag ?? u.bag) as Club[] } : u))
-  }, [])
+  // #4 api.updateProfile: shown at once, undone if the server refuses (the error is rethrown).
+  const updateProfile = useCallback(
+    async (changes: ProfileUpdate) => {
+      const before = user
+      setUser((u) => (u ? { ...u, ...changes } : u))
+      try {
+        const saved = await api.updateProfile(changes)
+        setUser(toUser(saved as ServerUser))
+      } catch (e) {
+        setUser(before)
+        throw e
+      }
+    },
+    [user],
+  )
 
-  // #8 api.startRound (the backend loads holes from OpenStreetMap if needed)
-  const startRound = useCallback((course: Course) => {
-    const pars = course.holes.length ? course.holes.map((h) => h.par) : defaultPars
-    const now = new Date().toISOString()
-    setActive({
-      _id: `live-${Date.now()}`,
-      userId: 'u1',
-      courseId: course._id,
-      courseName: course.courseName,
-      status: 'in-progress',
-      startedAt: now,
-      finishedAt: null,
-      date: now,
-      totalStrokes: 0,
-      totalPutts: 0,
-      totalPar: pars.reduce((t, p) => t + p, 0),
-      holesPlayed: 0,
-      score: pars.map((par, i) => ({
-        holeNumber: i + 1,
-        par,
-        strokes: null,
-        putts: null,
-        shots: [],
-        ...(course.holes.length ? {} : { parEstimated: true }),
-      })),
-    })
+  // #8 api.startRound. The server loads the course's holes from OpenStreetMap if needed.
+  const startRound = useCallback(async (course: Course) => {
+    const round = await api.startRound(course._id)
+    setActive(round)
     setHole(0)
+    setCourses((list) => [course, ...list.filter((c) => c._id !== course._id)])
+    // The course now has its holes (and yards) saved on the server: keep that copy for scoring.
+    api
+      .getCourse(course._id)
+      .then((full) => setCourses((list) => list.map((c) => (c._id === full._id ? full : c))))
+      .catch(() => {})
   }, [])
 
-  // #10 api.logShot (location is added with GPS in a later step)
+  // #10 api.logShot: the shot shows at once, then is swapped for the server's copy.
   const logShot = useCallback(
-    (shot: NewShot) =>
-      setActive((r) => {
-        if (!r) return r
-        const score = r.score.map((h, i) => {
-          if (i !== hole) return h
-          return {
-            ...h,
-            shots: [
-              ...h.shots,
-              {
-                _id: `${r._id}-${i}-${h.shots.length + 1}`,
-                shotNumber: h.shots.length + 1,
-                club: shot.club,
-                result: shot.result,
-                location: shot.location ?? null,
-                videoUrl: null,
-                loggedAt: new Date().toISOString(),
-              },
-            ],
-          }
-        })
-        return { ...r, score }
-      }),
-    [hole],
-  )
+    (shot: NewShot) => {
+      if (!active) return
+      const roundId = active._id
+      const holeNumber = active.score[hole].holeNumber
+      const tempId = `temp-${Date.now()}`
+      const onHole = (r: Round | null, change: (shots: Shot[]) => Shot[]) =>
+        r && r._id === roundId
+          ? { ...r, score: r.score.map((h) => (h.holeNumber === holeNumber ? { ...h, shots: change(h.shots) } : h)) }
+          : r
 
-  // #9 api.saveHole
-  const saveHole = useCallback(
-    (strokes: number, putts: number) =>
       setActive((r) =>
-        r ? totals({ ...r, score: r.score.map((h, i) => (i === hole ? { ...h, strokes, putts } : h)) }) : r,
-      ),
-    [hole],
+        onHole(r, (shots) => [
+          ...shots,
+          {
+            _id: tempId,
+            shotNumber: shots.length + 1,
+            club: shot.club,
+            result: shot.result,
+            location: shot.location ?? null,
+            videoUrl: null,
+            loggedAt: new Date().toISOString(),
+          },
+        ]),
+      )
+      api
+        .logShot(roundId, holeNumber, shot)
+        .then((saved) =>
+          setActive((r) =>
+            onHole(r, (shots) =>
+              shots.some((s) => s._id === tempId)
+                ? shots.map((s) => (s._id === tempId ? saved : s))
+                : shots.some((s) => s._id === saved._id)
+                  ? shots
+                  : [...shots, saved],
+            ),
+          ),
+        )
+        .catch((e) => {
+          setActive((r) => onHole(r, (shots) => shots.filter((s) => s._id !== tempId)))
+          setNotice(`Shot not saved. ${errorText(e)}`)
+        })
+    },
+    [active, hole],
   )
 
-  // #11 api.finishRound, or #12 api.deleteRound when nothing was scored
-  const finishRound = useCallback(() => {
-    if (!active) return
-    const done = totals(active)
-    if (done.holesPlayed) {
-      const rel = done.score.reduce((t, h) => (h.strokes != null ? t + h.strokes - h.par : t), 0)
-      setRounds((list) => [{ ...done, status: 'completed', finishedAt: new Date().toISOString() }, ...list])
-      setNotice(
-        `Round saved · ${done.totalStrokes} (${rel === 0 ? 'E' : `${rel > 0 ? '+' : ''}${rel}`}) thru ${done.holesPlayed}`,
-      )
-    } else {
-      setNotice('Round ended · nothing to save')
+  // #9 api.saveHole: the score shows at once, then the server's round (with its totals) replaces it.
+  const saveHole = useCallback(
+    (strokes: number, putts: number) => {
+      if (!active) return
+      const roundId = active._id
+      const before = active.score[hole]
+      const holeNumber = before.holeNumber
+      const setScore = (r: Round | null, s: number | null, p: number | null) =>
+        r && r._id === roundId
+          ? totals({ ...r, score: r.score.map((h) => (h.holeNumber === holeNumber ? { ...h, strokes: s, putts: p } : h)) })
+          : r
+
+      setActive((r) => setScore(r, strokes, putts))
+      api
+        .saveHole(roundId, holeNumber, strokes, putts)
+        .then((saved) => setActive((r) => (r && r._id === roundId ? saved : r)))
+        .catch((e) => {
+          setActive((r) => setScore(r, before.strokes, before.putts))
+          setNotice(`Hole ${holeNumber} not saved. ${errorText(e)}`)
+        })
+    },
+    [active, hole],
+  )
+
+  // #11 api.finishRound, or #12 api.deleteRound when nothing was scored.
+  const finishRound = useCallback(async () => {
+    if (!active) return true
+    try {
+      if (totals(active).holesPlayed) {
+        const done = await api.finishRound(active._id)
+        setRounds((list) => [done, ...list.filter((r) => r._id !== done._id)])
+        const rel = done.score.reduce((t, h) => (h.strokes != null ? t + h.strokes - h.par : t), 0)
+        setNotice(
+          `Round saved · ${done.totalStrokes} (${rel === 0 ? 'E' : `${rel > 0 ? '+' : ''}${rel}`}) thru ${done.holesPlayed}`,
+        )
+      } else {
+        await deleteOnServer(active._id)
+        setNotice('Round ended · nothing to save')
+      }
+      setActive(null)
+      return true
+    } catch (e) {
+      setNotice(`Round not saved. ${errorText(e)}`)
+      return false
     }
-    setActive(null)
   }, [active])
 
   // #12 api.deleteRound
-  const discardRound = useCallback(() => {
-    setActive(null)
-    setNotice('Round discarded')
-  }, [])
+  const discardRound = useCallback(async () => {
+    if (!active) return true
+    try {
+      await deleteOnServer(active._id)
+      setActive(null)
+      setNotice('Round discarded')
+      return true
+    } catch (e) {
+      setNotice(`Round not discarded. ${errorText(e)}`)
+      return false
+    }
+  }, [active])
 
-  const deleteRound = useCallback((id: string) => {
-    setRounds((list) => list.filter((r) => r._id !== id))
-    setNotice('Round deleted')
+  const deleteRound = useCallback(async (id: string) => {
+    try {
+      await deleteOnServer(id)
+      setRounds((list) => list.filter((r) => r._id !== id))
+      setNotice('Round deleted')
+      return true
+    } catch (e) {
+      setNotice(`Round not deleted. ${errorText(e)}`)
+      return false
+    }
   }, [])
 
   const value = useMemo<AppState>(
     () => ({
       user,
       ready,
-      courses: sampleCourses, // #5 api.nearbyCourses
+      courses,
       rounds, // #13 api.listRounds
       active,
       hole,
@@ -253,7 +345,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       discardRound,
       deleteRound,
     }),
-    [user, ready, rounds, active, hole, notice, notify, clearNotice, signIn, register, signOut, updateProfile, startRound, logShot, saveHole, finishRound, discardRound, deleteRound],
+    [user, ready, courses, rounds, active, hole, notice, notify, clearNotice, signIn, register, signOut, updateProfile, startRound, logShot, saveHole, finishRound, discardRound, deleteRound],
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

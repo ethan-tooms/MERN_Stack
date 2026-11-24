@@ -23,7 +23,7 @@ interface ApiConfig {
   onUnauthorized?: () => void
 }
 
-let config: ApiConfig = { baseUrl: 'https://mern.pinpointgolf.xyz' }
+let config: ApiConfig = { baseUrl: 'https://pinpointgolf.duckdns.org' }
 let token: string | null = null
 
 export function configureApi(next: Partial<ApiConfig>) {

@@ -81,10 +81,9 @@ export default function RoundDetail() {
         variant="danger"
         style={{ marginTop: 14 }}
         onPress={() =>
-          confirm('Delete this round?', "This can't be undone.", 'Delete', () => {
+          confirm('Delete this round?', "This can't be undone.", 'Delete', async () => {
             // #12 api.deleteRound
-            deleteRound(round._id)
-            router.back()
+            if (await deleteRound(round._id)) router.back()
           }, true)
         }
       />

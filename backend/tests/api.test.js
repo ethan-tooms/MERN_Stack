@@ -834,6 +834,54 @@ describe('POST /api/rounds (start a round)', () => {
     expect(res.body.finishedAt).toBe('2026-11-01T15:00:00.000Z');
   });
  
+  test('loads the holes of a searched course (not-loaded) from OpenStreetMap first', async () => {
+    const token = await registerAndGetToken();
+    const course = await Course.create({
+      courseName: 'Searched Links',
+      osm: { type: 'way', id: 777 },
+      holesStatus: 'not-loaded',
+      location: { type: 'Point', coordinates: [-81.38, 28.54] }
+    });
+    const line = [{ lat: 28.5700, lon: -81.3900 }, { lat: 28.5733, lon: -81.3900 }];
+    fetchSpy.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        elements: [
+          { type: 'way', tags: { golf: 'hole', ref: '2', par: '3' }, geometry: line },
+          { type: 'way', tags: { golf: 'hole', ref: '1', par: '5' }, geometry: line }
+        ]
+      })
+    });
+
+    const res = await request(app).post('/api/rounds').set(auth(token)).send({ courseId: String(course._id) });
+
+    expect(res.status).toBe(201);
+    expect(res.body.score.map((h) => [h.holeNumber, h.par])).toEqual([[1, 5], [2, 3]]);
+    expect(res.body.totalPar).toBe(8);
+    const saved = await Course.findById(course._id);
+    expect(saved.holesStatus).toBe('partial');
+    expect(saved.holes).toHaveLength(2);
+  });
+
+  test('starts 18 estimated par-4 holes when the course has no holes', async () => {
+    const token = await registerAndGetToken();
+    const course = await Course.create({
+      courseName: 'Holeless Links',
+      osm: { type: 'node', id: 888 },
+      holesStatus: 'not-loaded',
+      location: { type: 'Point', coordinates: [-81.38, 28.54] }
+    });
+    // Overpass finds no holes (the default fake answer has none)
+
+    const res = await request(app).post('/api/rounds').set(auth(token)).send({ courseId: String(course._id) });
+
+    expect(res.status).toBe(201);
+    expect(res.body.score).toHaveLength(18);
+    expect(res.body.score.every((h) => h.par === 4 && h.parEstimated === true)).toBe(true);
+    expect(res.body.totalPar).toBe(72);
+    expect((await Course.findById(course._id)).holesStatus).toBe('none');
+  });
+
   test('rejects a web app body with impossible strokes / putts', async () => {
     const token = await registerAndGetToken();
     const course = await Course.create(roundCourse);

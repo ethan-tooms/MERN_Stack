@@ -38,16 +38,15 @@ export default function Scoring() {
 
   function back() {
     if (hole > 0) return setHole(hole - 1)
-    confirm('Leave this round?', "Scores for this round won't be kept.", 'Leave', () => {
-      discardRound()
-      router.replace('/courses')
+    confirm('Leave this round?', "Scores for this round won't be kept.", 'Leave', async () => {
+      if (await discardRound()) router.replace('/courses')
     }, true)
   }
 
-  function end() {
-    // Finish round / End round → #11 (or #12 when nothing is scored)
-    finishRound()
-    router.replace('/courses')
+  async function end() {
+    // Finish round / End round → #11 (or #12 when nothing is scored).
+    // If the server can't be reached, stay here: the notice says why and the round is kept.
+    if (await finishRound()) router.replace('/courses')
   }
 
   return (
@@ -187,10 +186,9 @@ export default function Scoring() {
           label="Discard round"
           danger
           onPress={() =>
-            confirm('Discard this round?', 'All scores and shots will be deleted.', 'Discard', () => {
+            confirm('Discard this round?', 'All scores and shots will be deleted.', 'Discard', async () => {
               setMenu(false)
-              discardRound()
-              router.replace('/courses')
+              if (await discardRound()) router.replace('/courses')
             }, true)
           }
         />

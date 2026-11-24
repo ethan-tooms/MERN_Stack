@@ -3,15 +3,25 @@
 React Native app built with [Expo](https://docs.expo.dev/) (SDK 58), run on an iPhone through Xcode.
 Screens follow the Figma design: [prototype](https://www.figma.com/proto/loNY0cv6787Rt6otbCAQIc/PinPoint-Mobile-Design?node-id=5-3).
 
-**Connected to the backend:** Login, Register and "Keep me signed in" use the real API
-(`POST /api/auth/login`, `POST /api/auth/register`, `GET /api/auth/me`), so accounts are real MongoDB users.
-**Still sample data** (`src/data/sample.ts`): courses, rounds, stats and profile edits, until those
-backend routes are built. The request functions for every route are ready in `src/api/`
-(see `docs/API_REQUESTS.md`).
+**Everything is saved on the backend** (request functions in `src/api/`, see `docs/API_REQUESTS.md`):
+
+- **Account:** Login, Register and "Keep me signed in" (`/api/auth/*`); profile and bag edits
+  (`PATCH /api/users/me`).
+- **Courses:** the phone's location for the 10 nearest courses (`GET /api/courses/nearby`) and search
+  by name (`GET /api/courses/search`, which also looks the name up in OpenStreetMap).
+- **Rounds:** start (`POST /api/rounds`), log shots and save holes as you play, finish, discard and
+  delete. The Rounds and Stats tabs load the user's finished rounds (`GET /api/rounds?status=completed`)
+  after sign-in, and Stats is calculated on the phone from them.
+
+Shots, hole scores and bag changes show at once and are then confirmed by the server. If the server
+refuses or can't be reached, the change is undone and a message says why. Finishing, discarding or
+deleting a round waits for the server, so nothing is lost when the connection drops.
+`src/data/sample.ts` is only used for the default bag now.
 
 ## Which server it talks to
 
-By default the app uses the live API at `https://mern.pinpointgolf.xyz`. To use a backend running on
+By default the app uses the live API at `https://pinpointgolf.duckdns.org` (the droplet that
+GitHub Actions deploys to on every push to `main`). To use a backend running on
 your laptop instead, start the app with:
 
 ```bash
@@ -81,8 +91,9 @@ npx eslint src
 
 ## Not built yet
 
-- Talking to the backend for everything except sign-in (switch each remaining action in
-  `src/state/app-state.tsx` to its `api.*` call as the routes are built)
-- Phone GPS for nearby courses and shot locations (`expo-location`)
+- Resuming a round after the app is closed mid-round (the in-progress round stays on the server,
+  but the app doesn't offer to continue it yet)
+- Changing an estimated par (holes OpenStreetMap had no par for start at 4)
+- Phone GPS for shot locations (`expo-location` is installed and used for nearby courses)
 - Swing video recording and upload (`expo-camera`, compression)
 - Real hole maps from OpenStreetMap (placeholders are marked in the code)
