@@ -1,6 +1,6 @@
 import { ArrowLeft, Flag } from 'lucide-react'
 import { Link, useParams } from 'react-router'
-import { CourseMap } from '../components/CourseMap'
+import { LazyCourseMap } from '../components/LazyCourseMap'
 import { Card, Eyebrow, StatTile, btnPrimary } from '../components/ui'
 import { coursePar, courseYards } from '../data/courses'
 import { useCourses, useRounds } from '../hooks/useData'
@@ -78,7 +78,7 @@ export function CourseDetailPage() {
 
         <div className="space-y-6">
           <Card className="!p-2">
-            <CourseMap className="h-[240px]" courses={[course]} center={course} showUser={false} selectedId={course.id} />
+            <LazyCourseMap className="h-[240px]" courses={[course]} center={course} showUser={false} selectedId={course.id} />
           </Card>
           <Card>
             <h2 className="font-board text-[22px] font-black text-ink-900 uppercase">Your rounds here</h2>
