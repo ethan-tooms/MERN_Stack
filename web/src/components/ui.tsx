@@ -38,8 +38,8 @@ export function Tiles({ value, size = 'md', className = '' }: { value: ReactNode
     return <span className={`font-tile leading-none ${size === 'sm' ? 'text-[26px]' : 'text-[34px]'} ${className}`}>{value}</span>
   }
   return (
-    <span className={`inline-flex items-stretch gap-[3px] ${className}`} aria-label={text}>
-      {[...text].map((ch, i) =>
+    <span role="img" className={`inline-flex items-stretch gap-[3px] ${className}`} aria-label={text}>
+    {[...text].map((ch, i) =>
         NARROW.test(ch) ? (
           <span key={i} aria-hidden="true" className={`font-tile grid place-items-end px-0.5 pb-1 leading-none ${dims} !min-w-0`}>
             {ch}

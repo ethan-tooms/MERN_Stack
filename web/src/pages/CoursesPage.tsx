@@ -1,7 +1,9 @@
 import { Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { CourseMap } from '../components/CourseMap'
+// lazy import
+import { Suspense } from 'react';
+import {LazyCourseMap} from '../components/LazyCourseMap'
 import { Card, PageTitle, inputCls } from '../components/ui'
 import { coursePar, courseYards } from '../data/courses'
 import { useCourses, useRounds, useUserLocation } from '../hooks/useData'
@@ -40,7 +42,7 @@ export function CoursesPage() {
       </div>
 
       <Card className="!p-2">
-        <CourseMap className="h-[280px]" courses={list} center={coords} showUser={false} selectedId={selected} onSelect={setSelected} />
+        <LazyCourseMap className="h-[280px]" courses={list} center={coords} showUser={false} selectedId={selected} onSelect={setSelected} />
       </Card>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

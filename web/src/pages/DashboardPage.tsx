@@ -1,7 +1,7 @@
 import { Flag, LocateFixed, Play, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { CourseMap } from '../components/CourseMap'
+import { LazyCourseMap } from '../components/LazyCourseMap'
 import { ProgressPanel } from '../components/ProgressPanel'
 import { Card, Eyebrow, btnSecondary, inputCls } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
@@ -102,7 +102,7 @@ export function DashboardPage() {
             )}
           </div>
 
-          <CourseMap
+          <LazyCourseMap
             className="mt-4 h-[300px] sm:h-[380px]"
             courses={nearby.map((n) => n.course)}
             center={coords}
@@ -133,7 +133,7 @@ export function DashboardPage() {
                   to={`/play/${course.id}`}
                   className="font-board rounded-md bg-pine-900 px-4 py-2 text-[15px] font-extrabold tracking-[0.06em] text-cream uppercase transition hover:bg-pine-950"
                 >
-                  Start
+                  Start<span className="sr-only"> {course.name}</span>
                 </Link>
               </li>
             ))}

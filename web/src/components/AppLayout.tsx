@@ -68,7 +68,7 @@ export function AppLayout() {
               to={to}
               end={end}
               className={({ isActive }) =>
-                `font-board flex flex-col items-center gap-1 rounded-md py-2 text-[12px] font-extrabold tracking-[0.1em] uppercase ${
+                `font-board flex h-14 flex-col items-center justify-center gap-1 rounded-md text-[12px] leading-none font-extrabold tracking-[0.1em] uppercase ${
                   isActive ? 'bg-cream text-pine-900' : 'text-cream/70'
                 }`
               }

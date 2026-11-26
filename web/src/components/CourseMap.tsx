@@ -45,7 +45,7 @@ export function CourseMap({ courses, center, showUser = true, selectedId, onSele
       <MapContainer center={[center.lat, center.lng]} zoom={11} scrollWheelZoom={false} className="size-full">
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
         <FitBounds points={points} />
         <FlyTo target={selected ? [selected.lat, selected.lng] : null} />
