@@ -1729,10 +1729,9 @@ describe('POST /api/rounds/:id/holes/:holeNumber/shots/:shotId/video (swing vide
     const badShot = `${holeUrl(round, 1)}/shots/${new mongoose.Types.ObjectId()}/video`;
     expect((await upload(badShot, token)).status).toBe(404);
 
-    const other = await request(app).post('/api/auth/register').send({
-      ...newUser, login: 'someoneelse', email: 'else@example.com'
-    });
-    expect((await upload(url, other.body.token)).status).toBe(404);
+    // Register doesn't return a token any more (the email must be verified first)
+    const otherToken = await registerAndGetToken({ login: 'someoneelse', email: 'else@example.com' });
+    expect((await upload(url, otherToken)).status).toBe(404);
     expect(videoFiles()).toHaveLength(0);
   });
 
