@@ -83,3 +83,56 @@ export function useUserLocation() {
   useEffect(locate, [locate])
   return { coords, source, locate }
 }
+
+/** One course by id: from the cached list, a recent search, or GET /api/courses/:id. */
+export function useCourse(id: string | undefined) {
+  const [course, setCourse] = useState<Course | undefined>()
+  const [loading, setLoading] = useState(true)
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    if (!id) {
+      setLoading(false)
+      return
+    }
+    api
+      .getCourse(id)
+      .then((c) => !cancelled && setCourse(c))
+      .catch(() => !cancelled && setCourse(undefined))
+      .finally(() => !cancelled && setLoading(false))
+    return () => {
+      cancelled = true
+    }
+  }, [id])
+  return { course, loading }
+}
+
+/** Name search (OpenStreetMap on the server), after 2 characters and a 300 ms pause, like the phone app. */
+export function useCourseSearch(query: string, coords: { lat: number; lng: number }) {
+  const [results, setResults] = useState<Course[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const q = query.trim()
+  useEffect(() => {
+    if (q.length < 2) {
+      setResults([])
+      setLoading(false)
+      setError(null)
+      return
+    }
+    let cancelled = false
+    setLoading(true)
+    const timer = setTimeout(() => {
+      api
+        .searchCourses(q, coords.lat, coords.lng)
+        .then((r) => !cancelled && (setResults(r), setError(null)))
+        .catch((e: Error) => !cancelled && setError(e.message))
+        .finally(() => !cancelled && setLoading(false))
+    }, 300)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [q, coords.lat, coords.lng])
+  return { results, loading, error }
+}

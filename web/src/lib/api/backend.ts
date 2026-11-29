@@ -2,7 +2,7 @@
  * Shapes returned by the Express/Mongoose backend (see backend/models) and
  * mappers to the frontend types in src/types.ts.
  */
-import type { Course, Hole, HoleScore, Round, User } from '../../types'
+import type { Course, Hole, HoleScore, Round, Shot, User } from '../../types'
 
 export interface ApiUser {
   id?: string
@@ -12,6 +12,8 @@ export interface ApiUser {
   lastName?: string
   email?: string
   phone?: string
+  bag?: string[]
+  emailVerified?: boolean
   role?: string
 }
 
@@ -25,17 +27,30 @@ export interface ApiCourse {
   _id: string
   courseName: string
   address: string
+  city?: string
+  state?: string
+  distanceMeters?: number
   location: { type: 'Point'; coordinates: number[] } // GeoJSON: [lng, lat]
   holes: { number: number; par: number; yards?: number; handicap?: number }[]
   rating?: number
   slope?: number
 }
 
+export interface ApiShot {
+  _id?: string
+  shotNumber: number
+  club: string
+  result: string
+  location?: { lat: number; lng: number; accuracy?: number } | null
+  videoUrl?: string | null
+}
+
 export interface ApiRoundHole {
   holeNumber: number
   par: number
-  strokes: number
-  putts: number
+  strokes: number | null
+  putts: number | null
+  shots?: ApiShot[]
 }
 
 export interface ApiRound {
@@ -44,13 +59,16 @@ export interface ApiRound {
   courseId: string | { _id: string }
   courseName: string
   date: string
-  status: 'in-progress' | 'completed'
+  status: 'not-started' | 'in-progress' | 'completed'
   totalStrokes?: number
   totalPar?: number
   score: ApiRoundHole[]
 }
 
-export type ApiRoundInput = Omit<ApiRound, '_id' | 'userId'> & { userId?: string }
+export type ApiRoundInput = Omit<ApiRound, '_id' | 'userId' | 'score'> & {
+  userId?: string
+  score: { holeNumber: number; par: number; strokes: number; putts: number }[]
+}
 
 /* ---------------- Users ---------------- */
 
@@ -61,6 +79,9 @@ export function toUser(u: ApiUser, extra: Partial<User> = {}): User {
     id: String(u.id ?? u._id ?? ''),
     login: u.login,
     email: u.email ?? '',
+    ...(u.phone !== undefined && { phone: u.phone }),
+    ...(Array.isArray(u.bag) && { bag: u.bag }),
+    ...(u.emailVerified !== undefined && { emailVerified: u.emailVerified }),
     ...extra,
     firstName,
     lastName,
@@ -116,6 +137,9 @@ export function toCourse(c: ApiCourse): Course | null {
     name: c.courseName,
     address: c.address,
     ...parseAddress(c.address ?? ''),
+    ...(c.city && { city: c.city }),
+    ...(c.state && { state: c.state }),
+    ...(c.distanceMeters != null && { distanceMeters: c.distanceMeters }),
     lat,
     lng,
     rating: c.rating,
@@ -126,8 +150,22 @@ export function toCourse(c: ApiCourse): Course | null {
 
 /* ---------------- Rounds ---------------- */
 
+function toShot(s: ApiShot): Shot {
+  const loc = s.location
+  return {
+    shotNumber: s.shotNumber,
+    club: s.club,
+    result: s.result,
+    location: loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lng) ? loc : null,
+    videoUrl: s.videoUrl || null,
+  }
+}
+
 export function toRound(r: ApiRound): Round {
-  const holes = [...(r.score ?? [])].sort((a, b) => a.holeNumber - b.holeNumber)
+  // Rounds ended early on the phone keep unplayed holes with strokes: null; leave those out.
+  const holes = [...(r.score ?? [])]
+    .filter((h) => h.strokes != null)
+    .sort((a, b) => a.holeNumber - b.holeNumber)
   return {
     id: String(r._id),
     userId: String(r.userId),
@@ -135,7 +173,9 @@ export function toRound(r: ApiRound): Round {
     courseName: r.courseName,
     date: new Date(r.date).toISOString(),
     pars: holes.map((h) => h.par),
-    scores: holes.map((h) => ({ strokes: h.strokes, putts: h.putts ?? 0 })),
+    scores: holes.map((h) => ({ strokes: h.strokes ?? 0, putts: h.putts ?? 0 })),
+    holeNumbers: holes.map((h) => h.holeNumber),
+    shots: holes.map((h) => (h.shots ?? []).map(toShot).sort((a, b) => a.shotNumber - b.shotNumber)),
   }
 }
 
