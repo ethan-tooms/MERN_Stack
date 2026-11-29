@@ -30,11 +30,17 @@ Set in `backend/.env`. Never commit this file.
 | `JWT_SECRET` | Signs login tokens. Long and random; the server won't start without it | output of `openssl rand -hex 32` |
 | `JWT_EXPIRES_IN` | How long a login lasts (optional, default `1h`) | `1h`, `7d` |
 | `PORT` | Port the API listens on (optional, default `5000`) | `5000` |
-| `SMTP_USER` | Gmail address the verification and reset codes are sent from | `pinpointgolf.team@gmail.com` |
+| `BREVO_API_KEY` | Brevo API key: sends the codes over HTTPS. **Use this on the droplet** (see below) | `xkeysib-…` |
+| `SMTP_FROM` | Sender address shown in the email. With Brevo it must be a sender verified in Brevo; with Gmail it's optional (defaults to `SMTP_USER`) | `pinpointgolf.team@gmail.com` |
+| `SMTP_USER` | Gmail address to send from (laptop only: Gmail SMTP is blocked on DigitalOcean) | `pinpointgolf.team@gmail.com` |
 | `SMTP_PASS` | A Google **App Password** for that account (not its normal password, see below) | 16 letters |
-| `SMTP_FROM` | Sender address shown in the email (optional, defaults to `SMTP_USER`) | `pinpointgolf.team@gmail.com` |
 
-Without `SMTP_USER` / `SMTP_PASS` no email is sent: the codes are printed in the server log instead, so everything still works on a laptop. Set them on the droplet.
+How codes are sent (`utils/mailer.js`), first match wins:
+1. `BREVO_API_KEY` set: Brevo's email API over HTTPS.
+2. `SMTP_USER` + `SMTP_PASS` set: Gmail over SMTP.
+3. Neither: no email is sent, the codes are printed in the server log instead, so everything still works on a laptop.
+
+Every send gives up after 10 seconds, so a mail problem answers **502** quickly instead of leaving the app waiting.
 
 ## Scripts
 
@@ -69,7 +75,7 @@ backend/
 │   ├── geo.js           reads lat / lng, builds the "closest first" query
 │   ├── osm.js           OpenStreetMap: course search (Photon) and holes (Overpass)
 │   ├── codes.js         6-digit email codes: create, hash, check
-│   └── mailer.js        sends the codes by email (Gmail)
+│   └── mailer.js        sends the codes by email (Brevo API, or Gmail SMTP on a laptop)
 ├── seed/courses.js      course data
 ├── openapi.yaml         the API documentation
 └── tests/               automated tests (api.test.js, osm.test.js)
@@ -141,12 +147,21 @@ Codes expire after 15 minutes, work only once, and stop working after 5 wrong tr
 
 Users saved before verification existed (like the seed users `johnaedo` and `test`) have no `emailVerified` field; the model's default (`true`) applies to them, so they can still log in.
 
-**Setting up the Gmail account** (once, for `SMTP_USER` / `SMTP_PASS`):
+**Why Brevo on the droplet:** DigitalOcean blocks outgoing email ports (25, 465, 587) on droplets, so Gmail SMTP just times out there ("could not send the email: Connection timeout" in the log). Brevo's API uses HTTPS (port 443), which is never blocked.
+
+**Setting up Brevo** (once, for `BREVO_API_KEY` / `SMTP_FROM`):
+1. Create a free account at brevo.com (300 emails a day, plenty for this project).
+2. **Senders, Domains & Dedicated IPs → Senders → Add a sender** with the team address (e.g. the team Gmail). Brevo emails it a link: click it to verify.
+3. **SMTP & API → API Keys → Generate a new API key** (name it "PinPoint"). Copy it: Brevo shows it once.
+4. In the droplet's `/opt/pinpoint-api/.env` set `BREVO_API_KEY=` that key and `SMTP_FROM=` the verified sender, then `systemctl --user restart pinpoint-api`.
+5. Test it: ask for a reset code on the site. Problems (bad key, unverified sender) show in the log as `Brevo answered 4xx: …`.
+
+Brevo emails to Gmail sometimes land in **Spam** at first; marking one "Not spam" fixes it for that inbox.
+
+**Setting up the Gmail account** (laptop only, once, for `SMTP_USER` / `SMTP_PASS`):
 1. Use a team Gmail account and turn on **2-Step Verification** (Google Account → Security).
 2. Google Account → Security → **App passwords** → create one (name it "PinPoint"). Google shows a 16-letter password once.
-3. Put the address in `SMTP_USER` and those 16 letters (without spaces) in `SMTP_PASS`, in `backend/.env` and in the droplet's `/opt/pinpoint-api/.env` (then `systemctl --user restart pinpoint-api`).
-
-Gmail allows about 500 emails a day, plenty for this project.
+3. Put the address in `SMTP_USER` and those 16 letters (without spaces) in `SMTP_PASS` in `backend/.env`.
 
 ## Courses from OpenStreetMap
 
