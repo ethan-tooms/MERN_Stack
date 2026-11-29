@@ -21,7 +21,7 @@ runtime:
         });
 
         test("returns the logged-in user", function () {
-          expect(body.user.login).to.equal(bru.getVar("newLogin"));
+          expect(body.user.login).to.equal(bru.getEnvVar("loginUser"));
         });
 
         test("never returns the password", function () {

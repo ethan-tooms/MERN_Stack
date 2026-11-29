@@ -33,8 +33,9 @@ runtime:
           expect(res.getStatus()).to.equal(201);
         });
 
-        test("returns a token", function () {
-          expect(body.token).to.be.a("string").and.not.be.empty;
+        test("does not log in yet: no token until the email is verified", function () {
+          expect(body).to.not.have.property("token");
+          expect(body.user.emailVerified).to.equal(false);
         });
 
         test("never returns the password", function () {
@@ -47,4 +48,4 @@ settings:
   followRedirects: true
   maxRedirects: 5
 
-docs: Creates a new user with a random login and saves {{newLogin}} and {{newPassword}} for Login.
+docs: Creates a new, unverified user with a random login and saves {{newLogin}} and {{newPassword}}. The 6-digit code goes to the email, so Bruno can't finish verifying; "Login Unverified" checks this user is refused.
