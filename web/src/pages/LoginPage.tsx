@@ -3,15 +3,16 @@ import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { btnPrimary, btnSecondary, inputCls } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
-import { DEMO_CREDENTIALS, USING_MOCK } from '../lib/api'
+import { ApiError, DEMO_CREDENTIALS, USING_MOCK } from '../lib/api'
 import { AuthLayout, Field, FormError } from './AuthLayout'
 
 export function LoginPage() {
   const { login, sessionExpired } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const from = (location.state as { from?: string } | null)?.from ?? '/'
-  const [username, setUsername] = useState('')
+  const navState = (location.state as { from?: string; notice?: string; login?: string } | null) ?? {}
+  const from = navState.from ?? '/'
+  const [username, setUsername] = useState(navState.login ?? '')
   const [password, setPassword] = useState('')
   const [show, setShow] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -24,6 +25,13 @@ export function LoginPage() {
       await login(e, p)
       navigate(from, { replace: true })
     } catch (err) {
+      // Right password, but the sign-up code was never entered: send them to the code screen.
+      if (err instanceof ApiError && err.status === 403) {
+        navigate(`/verify-email?login=${encodeURIComponent(e.trim())}`, {
+          state: { notice: 'Verify your email to finish signing in. Enter the code we emailed you, or send a new one.' },
+        })
+        return
+      }
       setError((err as Error).message)
       setBusy(false)
     }
@@ -41,6 +49,11 @@ export function LoginPage() {
         {sessionExpired && !error && (
           <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
             Your session expired. Sign in again to continue — any round in progress is saved on this device.
+          </p>
+        )}
+        {navState.notice && !error && (
+          <p role="status" className="rounded-md border border-line bg-mint-100 px-4 py-3 text-sm font-medium text-ink-700">
+            {navState.notice}
           </p>
         )}
         <FormError message={error} />
@@ -75,6 +88,14 @@ export function LoginPage() {
             >
               {show ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
             </button>
+          </div>
+          <div className="mt-2 text-right">
+            <Link
+              to={`/forgot-password${username.trim() ? `?login=${encodeURIComponent(username.trim())}` : ''}`}
+              className="text-sm font-semibold text-pine-600 underline-offset-2 hover:underline"
+            >
+              Forgot password?
+            </Link>
           </div>
         </Field>
         <button type="submit" disabled={busy} className={`${btnPrimary} w-full py-3`}>
