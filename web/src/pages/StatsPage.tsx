@@ -1,11 +1,35 @@
 import { ChevronRight } from 'lucide-react'
+import { useState } from 'react'
 import { Link } from 'react-router'
+import { ClubStatsCard, SwingLibrary } from '../components/ClubsAndSwings'
 import { Leaderboard } from '../components/Leaderboard'
 import { ScoreMark } from '../components/ScoreMark'
 import { TrendChart } from '../components/TrendChart'
 import { Card, EmptyState, PageTitle, StatTile, Tiles, btnPrimary } from '../components/ui'
 import { useCourses, useRounds } from '../hooks/useData'
-import { formatDate, formatToPar, roundPutts, roundToPar, roundTotal, summarize, type ScoreType } from '../lib/stats'
+import {
+  formatDate,
+  formatToPar,
+  girPercent,
+  RANGES,
+  roundPutts,
+  roundsInRange,
+  roundToPar,
+  roundTotal,
+  summarize,
+  type Range,
+  type ScoreType,
+} from '../lib/stats'
+
+const RANGE_KEY = 'pinpoint.statsRange'
+const savedRange = (): Range => {
+  try {
+    const v = localStorage.getItem(RANGE_KEY)
+    return (RANGES as readonly string[]).includes(v ?? '') ? (v as Range) : 'Last 20 rounds'
+  } catch {
+    return 'Last 20 rounds'
+  }
+}
 
 const DIST: { key: ScoreType; label: string; color: string; sample: [number, number] }[] = [
   { key: 'eagle', label: 'Eagle or better', color: 'bg-flag-700', sample: [3, 5] },
@@ -20,10 +44,23 @@ const sectionTitle = 'font-board text-[22px] font-black tracking-[0.02em] text-i
 export function StatsPage() {
   const { rounds, loading } = useRounds()
   const { courses } = useCourses()
+  const [range, setRangeState] = useState<Range>(savedRange)
   if (loading) return null
-  const s = summarize(rounds, courses)
+  const setRange = (r: Range) => {
+    setRangeState(r)
+    try {
+      localStorage.setItem(RANGE_KEY, r)
+    } catch {
+      /* private mode: just don't remember it */
+    }
+  }
+  // Same choices as the phone app: every number on the page covers the chosen range.
+  const scoped = roundsInRange(rounds, range)
+  const s = summarize(scoped, courses)
+  const gir = girPercent(scoped)
+  const history = summarize(rounds, courses).sorted
 
-  if (!s.count) {
+  if (!rounds.length) {
     return (
       <div className="space-y-6">
         <PageTitle>Your stats</PageTitle>
@@ -50,6 +87,20 @@ export function StatsPage() {
           <p className="mt-2 text-cream/75">
             {s.count} {s.count === 1 ? 'round' : 'rounds'} · {s.holesPlayed} holes played · ranked by score to par
           </p>
+          <label className="mt-3 inline-flex items-center gap-2 text-cream">
+            <span className="font-board text-[14px] font-extrabold tracking-[0.1em] uppercase">Show</span>
+            <select
+              value={range}
+              onChange={(e) => setRange(e.target.value as Range)}
+              className="font-board rounded-md border border-white/25 bg-pine-800 py-1.5 pr-8 pl-3 text-[16px] font-extrabold tracking-[0.04em] text-cream uppercase"
+            >
+              {RANGES.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         {s.handicap !== null && (
           <div className="rounded-md bg-pine-800 px-4 py-3 text-cream ring-1 ring-white/10">
@@ -61,13 +112,20 @@ export function StatsPage() {
         )}
       </div>
 
-      <Leaderboard rounds={rounds} />
+      {!s.count ? (
+        <Card>
+          <EmptyState title="No rounds in this range" body="Pick a longer range above to see your stats." />
+        </Card>
+      ) : (
+        <>
+      <Leaderboard rounds={scoped} />
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
         <StatTile label="Rounds" value={s.count} sub={`${s.holesPlayed} holes played`} />
         <StatTile label="Avg score" value={s.avgScore.toFixed(1)} sub={`${formatToPar(Math.round(s.avgToPar * 10) / 10)} to par`} />
         <StatTile label="Best round" value={s.best ? roundTotal(s.best) : '–'} sub={s.best?.courseName} />
         <StatTile label="Putts / round" value={s.avgPutts.toFixed(1)} sub={`${(s.avgPutts / (s.holesPlayed / s.count)).toFixed(2)} per hole`} />
+        <StatTile label="Greens in reg." value={gir === null ? '–' : `${Math.round(gir)}%`} sub="on in par minus 2" />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
@@ -81,7 +139,7 @@ export function StatsPage() {
             )}
           </div>
           <div className="mt-4">
-            <TrendChart rounds={rounds} />
+            <TrendChart rounds={scoped} />
           </div>
         </Card>
 
@@ -146,10 +204,16 @@ export function StatsPage() {
         </Card>
       </div>
 
+      <ClubStatsCard rounds={scoped} />
+        </>
+      )}
+
+      <SwingLibrary rounds={rounds} />
+
       <Card>
         <h2 className={sectionTitle}>Round history</h2>
         <ul className="mt-3 divide-y divide-line border-t-2 border-ink-900">
-          {s.sorted.map((r) => {
+          {history.map((r) => {
             const toPar = roundToPar(r)
             return (
               <li key={r.id}>
@@ -165,7 +229,7 @@ export function StatsPage() {
                     <p className="text-sm text-ink-500">{roundPutts(r)} putts</p>
                   </div>
                   <span className={`font-tile text-[16px] ${toPar < 0 ? 'text-flag' : 'text-ink-500'}`}>{formatToPar(toPar)}</span>
-                  <span className="font-tile grid h-10 min-w-12 place-items-center rounded-[3px] bg-tile px-1.5 text-[24px] text-ink-900 shadow-[inset_0_-2px_0_rgba(0,0,0,0.12),0_1px_0_rgba(0,0,0,0.2)]">
+                  <span className="font-tile grid h-10 min-w-12 place-items-center rounded-[3px] bg-tile px-1.5 text-[24px] text-ink-900 shadow-[inset_0_calc(var(--tile-depth,2px)*-1)_0_rgba(0,0,0,0.12),0_1px_0_rgba(0,0,0,0.2)]">
                     {roundTotal(r)}
                   </span>
                   <ChevronRight className="size-4 text-ink-400" />

@@ -48,7 +48,7 @@ export function AppLayout() {
             <NavLink
               to="/profile"
               className="font-board grid size-10 place-items-center rounded-full border-2 border-cream bg-pine-800 text-[15px] font-extrabold text-cream"
-              aria-label="Profile"
+              aria-label={`${initials(user.name)}, your profile`}
             >
               {initials(user.name)}
             </NavLink>

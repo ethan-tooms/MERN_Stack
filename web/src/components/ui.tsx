@@ -49,7 +49,7 @@ export function Tiles({ value, size = 'md', className = '' }: { value: ReactNode
             key={i}
             aria-hidden="true"
             style={{ animationDelay: `${i * 70}ms` }}
-            className={`tile-flip font-tile relative grid place-items-center rounded-[3px] bg-tile px-1 leading-none text-ink-900 shadow-[inset_0_-2px_0_rgba(0,0,0,0.14),0_1px_0_rgba(0,0,0,0.25)] after:absolute after:inset-x-0 after:top-1/2 after:h-px after:bg-black/10 ${dims} ${
+            className={`tile-flip font-tile relative grid place-items-center rounded-[3px] bg-tile px-1 leading-none text-ink-900 shadow-[inset_0_calc(var(--tile-depth,2px)*-1)_0_rgba(0,0,0,0.14),0_1px_0_rgba(0,0,0,0.25)] after:absolute after:inset-x-0 after:top-1/2 after:h-px after:bg-black/10 ${dims} ${
               ch === '-' || ch === '−' ? '!text-flag' : ''
             }`}
           >

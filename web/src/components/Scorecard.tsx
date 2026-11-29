@@ -7,11 +7,14 @@ interface Props {
   current?: number
   onSelectHole?: (index: number) => void
   showPutts?: boolean
+  /** Real hole numbers when some holes were not played (defaults to 1, 2, 3…). */
+  holeNumbers?: number[]
 }
 
-const cell = 'h-11 rounded-[3px] bg-tile shadow-[inset_0_-2px_0_rgba(0,0,0,0.1),0_1px_0_rgba(0,0,0,0.18)]'
+const cell = 'h-11 rounded-[3px] bg-tile shadow-[inset_0_calc(var(--tile-depth,2px)*-1)_0_rgba(0,0,0,0.1),0_1px_0_rgba(0,0,0,0.18)]'
 
-export function Scorecard({ pars, scores, current, onSelectHole, showPutts = false }: Props) {
+export function Scorecard({ pars, scores, current, onSelectHole, showPutts = false, holeNumbers }: Props) {
+  const no = (i: number) => holeNumbers?.[i] ?? i + 1
   const nines =
     pars.length > 9
       ? [
@@ -38,16 +41,16 @@ export function Scorecard({ pars, scores, current, onSelectHole, showPutts = fal
                         <button
                           type="button"
                           onClick={() => onSelectHole(i)}
-                          aria-label={`Go to hole ${i + 1}`}
+                          aria-label={`Go to hole ${no(i)}`}
                           aria-current={current === i ? 'step' : undefined}
                           className={`font-tile inline-grid size-9 place-items-center rounded-[3px] text-[17px] transition ${
                             current === i ? 'bg-pine-900 text-cream' : 'text-pine-900 hover:bg-mint-200'
                           }`}
                         >
-                          {i + 1}
+                          {no(i)}
                         </button>
                       ) : (
-                        <span className="font-tile text-[17px] text-pine-900">{i + 1}</span>
+                        <span className="font-tile text-[17px] text-pine-900">{no(i)}</span>
                       )}
                     </td>
                   ))}
