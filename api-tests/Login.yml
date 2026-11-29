@@ -10,8 +10,8 @@ http:
     type: json
     data: |-
       {
-        "login": "{{newLogin}}",
-        "password": "{{newPassword}}"
+        "login": "{{loginUser}}",
+        "password": "{{loginPassword}}"
       }
   auth: none
 
@@ -36,7 +36,7 @@ runtime:
         });
 
         test("returns the user that logged in, with email", function () {
-          expect(body.user.login).to.equal(bru.getVar("newLogin"));
+          expect(body.user.login).to.equal(bru.getEnvVar("loginUser"));
           expect(body.user).to.have.property("email");
         });
 
@@ -50,4 +50,4 @@ settings:
   followRedirects: true
   maxRedirects: 5
 
-docs: Logs in as the user from Register and saves {{token}}. Run Register first.
+docs: Logs in as an already verified account ({{loginUser}} / {{loginPassword}} in the environment) and saves {{token}}.

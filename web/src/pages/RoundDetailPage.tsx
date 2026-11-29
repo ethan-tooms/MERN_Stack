@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Scorecard } from '../components/Scorecard'
 import { ScoreLegend } from '../components/ScoreMark'
+import { ShotsByHole } from '../components/ShotsByHole'
 import { Card, Eyebrow, StatTile } from '../components/ui'
 import { api } from '../lib/api'
 import { formatDate, formatToPar, roundPar, roundPutts, roundToPar, roundTotal, scoreType } from '../lib/stats'
@@ -72,10 +73,22 @@ export function RoundDetailPage() {
         </div>
 
         <div className="mt-6">
-          <Scorecard pars={round.pars} scores={round.scores} showPutts />
+          <Scorecard pars={round.pars} scores={round.scores} holeNumbers={round.holeNumbers} showPutts />
         </div>
         <div className="mt-5">
           <ScoreLegend />
+        </div>
+      </Card>
+
+      <Card>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-board text-[22px] font-black text-ink-900 uppercase">Shots by hole</h2>
+          {round.shots?.some((h) => h.some((s) => s.videoUrl)) && (
+            <p className="text-sm text-ink-500">Red shots have a swing video. Tap to watch.</p>
+          )}
+        </div>
+        <div className="mt-4">
+          <ShotsByHole round={round} />
         </div>
       </Card>
 

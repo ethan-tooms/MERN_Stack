@@ -1,16 +1,25 @@
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 import { AppLayout } from './components/AppLayout'
 import { AuthProvider, useAuth } from './context/AuthContext'
-import { CourseDetailPage } from './pages/CourseDetailPage'
-import { CoursesPage } from './pages/CoursesPage'
-import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
-import { ProfilePage } from './pages/ProfilePage'
-import { RegisterPage } from './pages/RegisterPage'
-import { RoundDetailPage } from './pages/RoundDetailPage'
-import { RoundPage } from './pages/RoundPage'
-import { StatsPage } from './pages/StatsPage'
+
+// Every page except sign-in loads on demand, so the first visit downloads less.
+const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) =>
+  lazy(() => load().then((m) => ({ default: m[name] })))
+
+const RegisterPage = page(() => import('./pages/RegisterPage'), 'RegisterPage')
+const VerifyEmailPage = page(() => import('./pages/VerifyEmailPage'), 'VerifyEmailPage')
+const ForgotPasswordPage = page(() => import('./pages/ForgotPasswordPage'), 'ForgotPasswordPage')
+const DashboardPage = page(() => import('./pages/DashboardPage'), 'DashboardPage')
+const RoundPage = page(() => import('./pages/RoundPage'), 'RoundPage')
+const RoundDetailPage = page(() => import('./pages/RoundDetailPage'), 'RoundDetailPage')
+const StatsPage = page(() => import('./pages/StatsPage'), 'StatsPage')
+const CoursesPage = page(() => import('./pages/CoursesPage'), 'CoursesPage')
+const CourseDetailPage = page(() => import('./pages/CourseDetailPage'), 'CourseDetailPage')
+const ProfilePage = page(() => import('./pages/ProfilePage'), 'ProfilePage')
+// Design tweaks panel: development only, never part of the production bundle.
+const TweakPanel = import.meta.env.DEV ? lazy(() => import('./dev/TweakPanel')) : null
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth()
@@ -27,24 +36,35 @@ function GuestOnly({ children }: { children: ReactNode }) {
   return children
 }
 
+const Blank = () => <div className="min-h-[60vh]" />
+
 export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<GuestOnly><LoginPage /></GuestOnly>} />
-          <Route path="/register" element={<GuestOnly><RegisterPage /></GuestOnly>} />
-          <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
-            <Route index element={<DashboardPage />} />
-            <Route path="play/:courseId" element={<RoundPage />} />
-            <Route path="rounds/:id" element={<RoundDetailPage />} />
-            <Route path="stats" element={<StatsPage />} />
-            <Route path="courses" element={<CoursesPage />} />
-            <Route path="courses/:id" element={<CourseDetailPage />} />
-            <Route path="profile" element={<ProfilePage />} />
-          </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        <Suspense fallback={<div className="min-h-screen bg-canvas" />}>
+          <Routes>
+            <Route path="/login" element={<GuestOnly><LoginPage /></GuestOnly>} />
+            <Route path="/register" element={<GuestOnly><RegisterPage /></GuestOnly>} />
+            <Route path="/verify-email" element={<GuestOnly><VerifyEmailPage /></GuestOnly>} />
+            <Route path="/forgot-password" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
+            <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
+              <Route index element={<Suspense fallback={<Blank />}><DashboardPage /></Suspense>} />
+              <Route path="play/:courseId" element={<Suspense fallback={<Blank />}><RoundPage /></Suspense>} />
+              <Route path="rounds/:id" element={<Suspense fallback={<Blank />}><RoundDetailPage /></Suspense>} />
+              <Route path="stats" element={<Suspense fallback={<Blank />}><StatsPage /></Suspense>} />
+              <Route path="courses" element={<Suspense fallback={<Blank />}><CoursesPage /></Suspense>} />
+              <Route path="courses/:id" element={<Suspense fallback={<Blank />}><CourseDetailPage /></Suspense>} />
+              <Route path="profile" element={<Suspense fallback={<Blank />}><ProfilePage /></Suspense>} />
+            </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+        {TweakPanel && (
+          <Suspense fallback={null}>
+            <TweakPanel />
+          </Suspense>
+        )}
       </BrowserRouter>
     </AuthProvider>
   )

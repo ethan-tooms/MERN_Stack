@@ -28,8 +28,15 @@ export function RegisterPage() {
     setBusy(true)
     try {
       const { confirm: _c, ...input } = form
-      await register({ ...input, firstName: input.firstName.trim(), lastName: input.lastName.trim() })
-      navigate('/', { replace: true })
+      const result = await register({ ...input, firstName: input.firstName.trim(), lastName: input.lastName.trim() })
+      if (result.needsVerification) {
+        navigate(`/verify-email?login=${encodeURIComponent(result.login)}`, {
+          replace: true,
+          state: { email: result.email, notice: result.message },
+        })
+      } else {
+        navigate('/', { replace: true })
+      }
     } catch (err) {
       setError((err as Error).message)
       setBusy(false)

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { api, sessionExpiresIn, UNAUTHORIZED_EVENT } from '../lib/api'
+import { api, sessionExpiresIn, UNAUTHORIZED_EVENT, type RegisterResult } from '../lib/api'
 import type { ProfilePatch, RegisterInput, User } from '../types'
 
 interface AuthState {
@@ -8,7 +8,10 @@ interface AuthState {
   /** Set when the user was signed out because their token expired. */
   sessionExpired: boolean
   login: (login: string, password: string) => Promise<void>
-  register: (input: RegisterInput) => Promise<void>
+  /** Creates the account. Usually the email must be verified next (see verifyEmail). */
+  register: (input: RegisterInput) => Promise<RegisterResult>
+  /** Enters the 6-digit code from the sign-up email and signs the user in. */
+  verifyEmail: (login: string, code: string) => Promise<void>
   logout: () => void
   updateUser: (patch: ProfilePatch) => Promise<void>
 }
@@ -24,6 +27,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api.me().then((u) => {
       setUser(u)
       setLoading(false)
+      // Pick up changes made in the phone app (bag, phone, name) without blocking the first paint.
+      if (u) api.refreshMe().then((fresh) => fresh && setUser(fresh))
     })
   }, [])
 
@@ -49,7 +54,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSessionExpired(false)
   }, [])
   const register = useCallback(async (input: RegisterInput) => {
-    setUser(await api.register(input))
+    const result = await api.register(input)
+    if (result.user) {
+      setUser(result.user)
+      setSessionExpired(false)
+    }
+    return result
+  }, [])
+  const verifyEmail = useCallback(async (loginName: string, code: string) => {
+    setUser(await api.verifyEmail(loginName, code))
     setSessionExpired(false)
   }, [])
   const logout = useCallback(() => {
@@ -61,7 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <AuthContext.Provider value={{ user, loading, sessionExpired, login, register, logout, updateUser }}>
+    <AuthContext.Provider value={{ user, loading, sessionExpired, login, register, verifyEmail, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   )

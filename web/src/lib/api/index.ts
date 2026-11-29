@@ -6,8 +6,15 @@
  *
  * Backend routes used (all under /api):
  *   POST   /auth/login  (falls back to /login)     { login, password } -> { token, user }
- *   POST   /auth/register (falls back to /register) { firstName, lastName, login, password, email } -> 201
- *   PATCH  /users/me                               { firstName, lastName, email } -> { user }
+ *   POST   /auth/register (falls back to /register) { firstName, lastName, login, password, email } -> 201 { user }
+ *   POST   /auth/verify-email                      { login, code } -> { token, user }
+ *   POST   /auth/resend-code                       { login } -> { message }
+ *   POST   /auth/forgot-password                   { login } -> { message }
+ *   POST   /auth/reset-password                    { login, code, password } -> { message }
+ *   GET    /auth/me                                -> { user }
+ *   PATCH  /users/me                               { firstName, lastName, email, phone, bag } -> { user }
+ *   GET    /courses/search?q&lat&lng              -> ApiCourse[]   (OpenStreetMap-backed)
+ *   GET    /courses/:id                            -> ApiCourse
  *   GET    /courses                                -> ApiCourse[]
  *   GET    /courses/nearby?lat&lng&maxDistance     -> ApiCourse[]
  *   GET    /rounds                                 -> ApiRound[]   (current user, from JWT)
@@ -31,9 +38,25 @@ import {
   type ApiUser,
 } from './backend'
 import { API_URL, ApiError, USING_MOCK, decodeJwt, request, setTokenGetter, unwrapItem, unwrapList } from './http'
-import { DEMO_CREDENTIALS, local, randomHoleScore, wait } from './local'
+import { DEMO_CODE, DEMO_CREDENTIALS, local, randomHoleScore, wait } from './local'
 
-export { ApiError, DEMO_CREDENTIALS, USING_MOCK, randomHoleScore }
+export { ApiError, DEMO_CODE, DEMO_CREDENTIALS, USING_MOCK, randomHoleScore }
+
+/** Result of creating an account: the email has to be verified before signing in. */
+export interface RegisterResult {
+  login: string
+  email: string
+  message: string
+  /** False when an older backend signed the user straight in. */
+  needsVerification: boolean
+  user?: User
+}
+
+/** Turns a path like /api/videos/abc.mp4 into a URL the browser can load. */
+export function mediaUrl(path: string) {
+  if (/^https?:\/\//.test(path)) return path
+  return `${API_URL ?? ''}${path.startsWith('/') ? '' : '/'}${path}`
+}
 export { UNAUTHORIZED_EVENT } from './http'
 export const API_LABEL = API_URL ?? 'Local mock (localStorage)'
 
@@ -110,7 +133,9 @@ export function isRemote(feature: 'courses' | 'rounds' | 'profile') {
 const AUTH_PATHS = ['/api/auth', '/api']
 let authPrefix: string | null = null
 
-async function authRequest<T>(endpoint: 'login' | 'register', body: unknown): Promise<T> {
+type AuthEndpoint = 'login' | 'register' | 'verify-email' | 'resend-code' | 'forgot-password' | 'reset-password'
+
+async function authRequest<T>(endpoint: AuthEndpoint, body: unknown): Promise<T> {
   const candidates = authPrefix ? [authPrefix] : AUTH_PATHS
   let lastError: unknown
   for (const prefix of candidates) {
@@ -129,6 +154,8 @@ async function authRequest<T>(endpoint: 'login' | 'register', body: unknown): Pr
 /* ---------------- Courses cache ---------------- */
 
 let coursesPromise: Promise<Course[]> | null = null
+/** Courses seen in search results, so their pages open without another lookup. */
+const seenCourses = new Map<string, Course>()
 
 function mapCourses(list: ApiCourse[]) {
   return list.map(toCourse).filter((c): c is Course => c !== null)
@@ -154,22 +181,97 @@ export const api = {
     return user
   },
 
-  /** Registers, then signs in (the backend's register route doesn't return a token). */
-  async register(input: RegisterInput): Promise<User> {
+  /**
+   * Creates the account. The backend emails a 6-digit code and won't sign the user in
+   * until it's entered (POST /auth/verify-email). Older backends without verification
+   * are signed straight in.
+   */
+  async register(input: RegisterInput): Promise<RegisterResult> {
     const body = { ...input, login: input.login.trim(), email: input.email.trim() }
     if (USING_MOCK) {
       await wait()
-      const user = local.register(body)
+      local.register(body)
+      return {
+        login: body.login,
+        email: body.email,
+        message: `Demo mode: no email is sent. Your code is ${DEMO_CODE}.`,
+        needsVerification: true,
+      }
+    }
+    const res = await authRequest<{ message: string; user?: ApiUser }>('register', body)
+    if (res.user?.emailVerified === false) {
+      return { login: body.login, email: body.email, message: res.message, needsVerification: true }
+    }
+    const user = await api.login(body.login, body.password)
+    return { login: body.login, email: body.email, message: res.message, needsVerification: false, user }
+  },
+
+  /** Checks the 6-digit code from the sign-up email; on success the user is signed in. */
+  async verifyEmail(login: string, code: string): Promise<User> {
+    const body = { login: login.trim(), code: code.trim() }
+    if (USING_MOCK) {
+      await wait()
+      const user = local.verify(body.login, body.code)
       writeSession({ token: `mock-${user.id}`, user })
       return user
     }
-    await authRequest<{ message: string }>('register', body)
-    return api.login(body.login, body.password)
+    const res = await authRequest<ApiLoginResponse>('verify-email', body)
+    const id = String(res.user.id ?? res.user._id ?? decodeJwt(res.token)?.sub ?? '')
+    const user = toUser({ ...res.user, id }, local.getProfileOverrides(id))
+    writeSession({ token: res.token, user })
+    return user
   },
 
-  /** Restores the stored session (there's no /me route yet, so the user is cached). */
+  /** Emails a new verification code. Always answers the same way, whether or not the account exists. */
+  async resendCode(login: string): Promise<string> {
+    if (USING_MOCK) {
+      await wait()
+      return `Demo mode: no email is sent. Your code is still ${DEMO_CODE}.`
+    }
+    return (await authRequest<{ message: string }>('resend-code', { login: login.trim() })).message
+  },
+
+  /** Emails a 6-digit password reset code to the account's email. */
+  async forgotPassword(login: string): Promise<string> {
+    if (USING_MOCK) {
+      await wait()
+      return `Demo mode: no email is sent. Use the code ${DEMO_CODE}.`
+    }
+    return (await authRequest<{ message: string }>('forgot-password', { login: login.trim() })).message
+  },
+
+  /** Sets a new password with the code from the reset email. The user then signs in. */
+  async resetPassword(login: string, code: string, password: string): Promise<string> {
+    if (USING_MOCK) {
+      await wait()
+      local.resetPassword(login.trim(), code.trim(), password)
+      return 'Password updated. You can sign in now.'
+    }
+    return (await authRequest<{ message: string }>('reset-password', { login: login.trim(), code: code.trim(), password })).message
+  },
+
+  /** Restores the stored session instantly; refreshMe() then updates it from the server. */
   async me(): Promise<User | null> {
     return readSession()?.user ?? null
+  },
+
+  /** Reloads the signed-in user (bag, phone, etc.) from GET /api/auth/me. Keeps the cached copy on failure. */
+  async refreshMe(): Promise<User | null> {
+    const session = readSession()
+    if (!session || USING_MOCK) return session?.user ?? null
+    try {
+      const res = await request<unknown>('/api/auth/me')
+      const fresh = toUser(unwrapItem<ApiUser>(res, 'user'), {
+        ...local.getProfileOverrides(session.user.id),
+        createdAt: session.user.createdAt,
+      })
+      const user = { ...fresh, id: fresh.id || session.user.id }
+      writeSession({ ...session, user })
+      return user
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) return null
+      return session.user
+    }
   },
 
   logout() {
@@ -232,8 +334,40 @@ export const api = {
     )
   },
 
+  /** Search by name (OpenStreetMap-backed on the server, nearest first when lat/lng are given). */
+  async searchCourses(q: string, lat?: number, lng?: number): Promise<Course[]> {
+    const query = q.trim()
+    if (query.length < 2) return []
+    return withFallback(
+      'search',
+      async () => {
+        const qs = new URLSearchParams({ q: query })
+        if (lat != null && lng != null) {
+          qs.set('lat', String(lat))
+          qs.set('lng', String(lng))
+        }
+        const list = mapCourses(unwrapList<ApiCourse>(await request(`/api/courses/search?${qs}`, { auth: false }), 'courses'))
+        list.forEach((c) => seenCourses.set(c.id, c))
+        return list
+      },
+      async () => {
+        const all = await api.getCourses()
+        const needle = query.toLowerCase()
+        return all.filter((c) => `${c.name} ${c.city}`.toLowerCase().includes(needle))
+      },
+    )
+  },
+
   async getCourse(id: string): Promise<Course | undefined> {
-    return (await api.getCourses()).find((c) => c.id === id)
+    const listed = (await api.getCourses()).find((c) => c.id === id) ?? seenCourses.get(id)
+    if (listed || USING_MOCK || !/^[a-f0-9]{24}$/i.test(id)) return listed
+    try {
+      const course = toCourse(unwrapItem<ApiCourse>(await request(`/api/courses/${id}`, { auth: false }), 'course'))
+      if (course) seenCourses.set(course.id, course)
+      return course ?? undefined
+    } catch {
+      return undefined
+    }
   },
 
   /* ---- Rounds ---- */

@@ -3,7 +3,7 @@ import { formatDate, formatToPar, roundToPar, roundTotal } from '../lib/stats'
 import type { Round } from '../types'
 
 const tile =
-  'font-tile h-10 min-w-8 rounded-[2px] bg-tile text-center text-[20px] leading-10 text-ink-900 shadow-[inset_0_-2px_0_rgba(0,0,0,0.12),0_1px_0_rgba(0,0,0,0.2)]'
+  'font-tile h-10 min-w-8 rounded-[2px] bg-tile text-center text-[20px] leading-10 text-ink-900 shadow-[inset_0_calc(var(--tile-depth,2px)*-1)_0_rgba(0,0,0,0.12),0_1px_0_rgba(0,0,0,0.2)]'
 const head = 'font-board pb-1 text-[12px] font-extrabold tracking-[0.06em] text-pine-900'
 
 /**
@@ -42,29 +42,29 @@ export function Leaderboard({ rounds, limit = 5 }: { rounds: Round[]; limit?: nu
           Leaders · your rounds
         </h2>
         <p className="font-board text-[13px] font-extrabold tracking-[0.1em] text-ink-500 uppercase">
-          <span className="text-flag">Red</span> = under par on the hole
+          <span className="text-flag-700">Red</span> = under par on the hole
         </p>
       </div>
       <div className="overflow-x-auto px-2 pt-1 pb-3 sm:px-3">
         <table className="w-full min-w-[980px] border-separate border-spacing-[3px]">
           <thead>
             <tr>
-              <th className={`${head} w-10`} />
-              <th className={`${head} pl-2 text-left`}>ROUND</th>
+              <th scope="col" className={`${head} w-10`}><span className="sr-only">Position</span></th>
+              <th scope="col" className={`${head} pl-2 text-left`}>ROUND</th>
               {front.map((i) => (
-                <th key={i} className={head}>
+                <th key={i} scope="col" className={head}>
                   {i + 1}
                 </th>
               ))}
-              {split && <th className={head}>OUT</th>}
+              {split && <th scope="col" className={head}>OUT</th>}
               {back.map((i) => (
-                <th key={i} className={head}>
+                <th key={i} scope="col" className={head}>
                   {i + 1}
                 </th>
               ))}
-              {split && <th className={head}>IN</th>}
-              <th className={head}>TOT</th>
-              <th className={head}>+/−</th>
+              {split && <th scope="col" className={head}>IN</th>}
+              <th scope="col" className={head}>TOT</th>
+              <th scope="col" className={head}>+/−</th>
             </tr>
           </thead>
           <tbody>

@@ -2,3 +2,7 @@ name: Development
 variables:
   - name: baseURL
     value: http://localhost:5000
+  - name: loginUser
+    value: test
+  - name: loginPassword
+    value: COP4331

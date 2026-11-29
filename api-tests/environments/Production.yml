@@ -2,3 +2,7 @@ name: Production
 variables:
   - name: baseURL
     value: https://pinpointgolf.duckdns.org
+  - name: loginUser
+    value: test
+  - name: loginPassword
+    value: COP4331

@@ -33,8 +33,7 @@ runtime:
         });
 
         test("keeps the fields not sent", function () {
-          expect(body.user.lastName).to.equal("User");
-          expect(body.user.login).to.equal(bru.getVar("newLogin"));
+          expect(body.user.login).to.equal(bru.getEnvVar("loginUser"));
         });
 
         test("never returns the password", function () {

@@ -58,7 +58,7 @@ export function ProgressPanel({ rounds, courses, limit = 5 }: { rounds: Round[];
                   {formatToPar(toPar)}
                 </span>
                 <span
-                  className={`font-tile grid h-9 min-w-11 place-items-center rounded-[3px] px-1.5 text-[22px] shadow-[inset_0_-2px_0_rgba(0,0,0,0.12),0_1px_0_rgba(0,0,0,0.2)] ${
+                  className={`font-tile grid h-9 min-w-11 place-items-center rounded-[3px] px-1.5 text-[22px] shadow-[inset_0_calc(var(--tile-depth,2px)*-1)_0_rgba(0,0,0,0.12),0_1px_0_rgba(0,0,0,0.2)] ${
                     total === bestTotal ? 'bg-pine-900 text-cream' : 'bg-tile text-ink-900'
                   }`}
                 >

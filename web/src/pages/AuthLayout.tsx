@@ -2,18 +2,29 @@ import type { ReactNode } from 'react'
 import { Logo } from '../components/Logo'
 import { Tiles } from '../components/ui'
 
-const HERO =
-  'https://images.unsplash.com/photo-1637345853431-2ad143458e7a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1400'
+// Served by Unsplash's CDN in WebP/AVIF at the width the panel needs.
+const HERO = 'https://images.unsplash.com/photo-1637345853431-2ad143458e7a?crop=entropy&fit=crop&auto=format&q=70'
+const heroSrc = (w: number, h: number) => `${HERO}&w=${w}&h=${h}`
 
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
     <div className="grid min-h-screen bg-canvas lg:grid-cols-[1.05fr_1fr]">
       <aside className="relative hidden overflow-hidden bg-pine-950 lg:block">
-        <img
-          src={HERO}
-          alt="Red and white pin flag on a golf green"
-          className="absolute inset-0 size-full object-cover opacity-70"
-        />
+        {/* <picture> with a desktop-only source: phones (where this panel is hidden) download nothing. */}
+        <picture>
+          <source
+            media="(min-width: 1024px)"
+            srcSet={`${heroSrc(760, 900)} 760w, ${heroSrc(1100, 1300)} 1100w`}
+            sizes="52vw"
+          />
+          <img
+            src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="
+            alt="Red and white pin flag on a golf green"
+            fetchPriority="high"
+            decoding="async"
+            className="absolute inset-0 size-full object-cover opacity-70"
+          />
+        </picture>
         <div className="absolute inset-0 bg-gradient-to-t from-pine-950 via-pine-950/50 to-pine-950/10" />
         <div className="relative flex h-full flex-col justify-between p-10 xl:p-14">
           <Logo light />
@@ -42,7 +53,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
         </div>
       </aside>
 
-      <div className="flex flex-col bg-board px-5 py-8 sm:px-10">
+      <main className="flex flex-col bg-board px-5 py-8 sm:px-10">
         <div className="lg:hidden">
           <Logo />
         </div>
@@ -51,7 +62,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
           <p className="mt-3 text-ink-500">{subtitle}</p>
           <div className="mt-8">{children}</div>
         </div>
-      </div>
+      </main>
     </div>
   )
 }

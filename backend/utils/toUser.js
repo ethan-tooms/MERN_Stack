@@ -9,7 +9,9 @@ const toUser = (user) => ({
     lastName: user.lastName,
     email: user.email,
     phone: user.phone,
-    bag: user.bag
+    bag: user.bag,
+    // false right after register: the apps show the "enter your code" screen
+    emailVerified: user.emailVerified
 });
 
 module.exports = {toUser};

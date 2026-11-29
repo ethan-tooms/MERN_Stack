@@ -6,7 +6,7 @@ import { ProgressPanel } from '../components/ProgressPanel'
 import { Card, Eyebrow, btnSecondary, inputCls } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { courseSummary, distanceMiles } from '../data/courses'
-import { useCourses, useNearbyCourses, useRounds, useUserLocation } from '../hooks/useData'
+import { useCourseSearch, useCourses, useNearbyCourses, useRounds, useUserLocation } from '../hooks/useData'
 import { getActiveRound } from '../lib/activeRound'
 
 function greeting() {
@@ -26,13 +26,16 @@ export function DashboardPage() {
   const activeCourse = allCourses.find((c) => c.id === active?.courseId)
   const homeCourse = allCourses.find((c) => c.id === user?.homeCourseId)
 
+  // Typing 2+ letters also searches OpenStreetMap by name (GET /api/courses/search), like the phone app.
+  const search = useCourseSearch(query, coords)
   const nearby = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return courses
+    const local = courses.filter((c) => !q || `${c.name} ${c.city}`.toLowerCase().includes(q))
+    const ids = new Set(local.map((c) => c.id))
+    return [...local, ...search.results.filter((c) => !ids.has(c.id))]
       .map((c) => ({ course: c, miles: distanceMiles(coords, c) }))
-      .filter(({ course }) => !q || `${course.name} ${course.city}`.toLowerCase().includes(q))
       .sort((a, b) => a.miles - b.miles)
-  }, [courses, coords, query])
+  }, [courses, coords, query, search.results])
 
   const farAway = source === 'device' && nearby.length > 0 && nearby[0].miles > 75
 
@@ -43,11 +46,17 @@ export function DashboardPage() {
           <p className="font-board text-[15px] font-extrabold tracking-[0.12em] text-cream/75 uppercase">{greeting()},</p>
           <h1 className="font-board mt-1 text-5xl leading-none font-black text-cream uppercase">{user?.name.split(' ')[0]}</h1>
         </div>
-        {homeCourse && !active && (
-          <Link to={`/play/${homeCourse.id}`} className={btnSecondary}>
-            <Flag className="size-4 text-pine-600" /> Play {homeCourse.name}
-          </Link>
-        )}
+        {/* The home course name arrives with the course list: hold its space so the page doesn't jump. */}
+        {user?.homeCourseId && !active &&
+          (homeCourse ? (
+            <Link to={`/play/${homeCourse.id}`} className={btnSecondary}>
+              <Flag className="size-4 text-pine-600" /> Play {homeCourse.name}
+            </Link>
+          ) : (
+            <span className={`${btnSecondary} invisible`} aria-hidden="true">
+              <Flag className="size-4" /> Play your course
+            </span>
+          ))}
       </div>
 
       {active && activeCourse && (
@@ -142,9 +151,14 @@ export function DashboardPage() {
                 Couldn't load courses: {coursesError}
               </li>
             )}
-            {!nearby.length && !coursesError && !coursesLoading && (
+            {search.loading && (
+              <li role="status" className="py-3 text-center text-sm text-ink-500">
+                Searching for “{query.trim()}”…
+              </li>
+            )}
+            {!nearby.length && !coursesError && !coursesLoading && !search.loading && (
               <li className="py-8 text-center text-ink-500">
-                {query ? `No courses match “${query}”.` : 'No courses found near you yet.'}
+                {query ? `No golf courses named “${query.trim()}” near you.` : 'No courses found near you yet.'}
               </li>
             )}
           </ul>

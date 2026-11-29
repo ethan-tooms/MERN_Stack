@@ -1,4 +1,4 @@
-import type { Course, Round } from '../types'
+import type { Course, Round, Shot } from '../types'
 
 export const roundTotal = (r: Round) => r.scores.reduce((s, h) => s + h.strokes, 0)
 export const roundPar = (r: Round) => r.pars.reduce((s, p) => s + p, 0)
@@ -81,4 +81,108 @@ export function summarize(rounds: Round[], courses: Course[] = []) {
     threePuttsPerRound: count ? threePutts / count : 0,
     handicap,
   }
+}
+
+/* ---------------- Ranges (same choices as the phone's Stats screen) ---------------- */
+
+export const RANGES = ['Last 5 rounds', 'Last 10 rounds', 'Last 20 rounds', 'This year', 'All time'] as const
+export type Range = (typeof RANGES)[number]
+
+export function roundsInRange(rounds: Round[], range: Range) {
+  const sorted = [...rounds].sort((a, b) => +new Date(b.date) - +new Date(a.date))
+  if (range === 'All time') return sorted
+  if (range === 'This year') {
+    const year = new Date().getFullYear()
+    return sorted.filter((r) => new Date(r.date).getFullYear() === year)
+  }
+  return sorted.slice(0, Number(range.split(' ')[1]))
+}
+
+/* ---------------- Greens in regulation ---------------- */
+
+/** On the green in (par - 2) strokes or fewer: strokes - putts <= par - 2. */
+export const isGir = (strokes: number, putts: number, par: number) => strokes - putts <= par - 2
+
+export function girPercent(rounds: Round[]) {
+  let holes = 0
+  let hits = 0
+  for (const r of rounds) {
+    r.scores.forEach((s, i) => {
+      holes++
+      if (isGir(s.strokes, s.putts, r.pars[i])) hits++
+    })
+  }
+  return holes ? (hits / holes) * 100 : null
+}
+
+/* ---------------- Clubs and shots (logged in the phone app) ---------------- */
+
+const EARTH_M = 6_371_000
+/** Straight-line distance between two GPS points, in yards. */
+export function yardsBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const rad = Math.PI / 180
+  const dLat = (b.lat - a.lat) * rad
+  const dLng = (b.lng - a.lng) * rad
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2
+  return (2 * EARTH_M * Math.asin(Math.sqrt(h))) / 0.9144
+}
+
+export interface ShotRef {
+  round: Round
+  holeIndex: number
+  shot: Shot
+  /** Yards from the previous shot's spot (shot 1 has no starting point, so none). */
+  yards: number | null
+}
+
+/** Every logged shot, newest round first. */
+export function allShots(rounds: Round[]): ShotRef[] {
+  const out: ShotRef[] = []
+  for (const round of [...rounds].sort((a, b) => +new Date(b.date) - +new Date(a.date))) {
+    round.shots?.forEach((hole, holeIndex) => {
+      hole.forEach((shot, k) => {
+        const prev = k > 0 ? hole[k - 1].location : null
+        const yards = prev && shot.location ? yardsBetween(prev, shot.location) : null
+        // GPS jitter on a tap-in or a bad fix: ignore impossible distances
+        out.push({ round, holeIndex, shot, yards: yards !== null && yards >= 3 && yards <= 400 ? yards : null })
+      })
+    })
+  }
+  return out
+}
+
+export interface ClubStat {
+  club: string
+  shots: number
+  results: Record<string, number>
+  /** Share of shots marked Pure, 0-100. */
+  purePct: number
+  avgYards: number | null
+  longestYards: number | null
+  videos: number
+}
+
+export function clubStats(shots: ShotRef[], order: readonly string[]): ClubStat[] {
+  const map = new Map<string, ShotRef[]>()
+  for (const s of shots) map.set(s.shot.club, [...(map.get(s.shot.club) ?? []), s])
+  const rank = (c: string) => {
+    const i = order.indexOf(c)
+    return i === -1 ? 99 : i
+  }
+  return [...map.entries()]
+    .map(([club, list]) => {
+      const results: Record<string, number> = {}
+      list.forEach((s) => (results[s.shot.result] = (results[s.shot.result] ?? 0) + 1))
+      const yards = list.map((s) => s.yards).filter((y): y is number => y !== null)
+      return {
+        club,
+        shots: list.length,
+        results,
+        purePct: ((results.Pure ?? 0) / list.length) * 100,
+        avgYards: yards.length ? yards.reduce((a, b) => a + b, 0) / yards.length : null,
+        longestYards: yards.length ? Math.max(...yards) : null,
+        videos: list.filter((s) => s.shot.videoUrl).length,
+      }
+    })
+    .sort((a, b) => rank(a.club) - rank(b.club))
 }
