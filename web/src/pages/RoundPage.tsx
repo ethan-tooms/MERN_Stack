@@ -5,7 +5,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Scorecard } from '../components/Scorecard'
 import { ScoreLegend } from '../components/ScoreMark'
 import { Card, Eyebrow, btnPrimary, btnSecondary } from '../components/ui'
-import { useCourses } from '../hooks/useData'
+import { useCourse, useCourses } from '../hooks/useData'
 import { clearActiveRound, getActiveRound, saveActiveRound } from '../lib/activeRound'
 import { api, randomHoleScore, USING_MOCK } from '../lib/api'
 import { formatToPar, scoreType } from '../lib/stats'
@@ -29,7 +29,7 @@ function Stepper({ label, value, onChange, min }: { label: string; value: number
         <button type="button" className={btn} onClick={() => onChange(value - 1)} disabled={value <= min} aria-label={`Decrease ${label}`}>
           <Minus className="size-5" />
         </button>
-        <span className="font-tile grid h-16 min-w-14 place-items-center rounded-[3px] bg-mint-50 px-2 text-[46px] text-ink-900 shadow-[inset_0_-2px_0_rgba(0,0,0,0.12),0_1px_0_rgba(0,0,0,0.2)]">{value}</span>
+        <span className="font-tile grid h-16 min-w-14 place-items-center rounded-[3px] bg-mint-50 px-2 text-[46px] text-ink-900 shadow-[inset_0_calc(var(--tile-depth,2px)*-1)_0_rgba(0,0,0,0.12),0_1px_0_rgba(0,0,0,0.2)]">{value}</span>
         <button type="button" className={btn} onClick={() => onChange(value + 1)} disabled={value >= 15} aria-label={`Increase ${label}`}>
           <Plus className="size-5" />
         </button>
@@ -41,8 +41,8 @@ function Stepper({ label, value, onChange, min }: { label: string; value: number
 export function RoundPage() {
   const { courseId } = useParams()
   const navigate = useNavigate()
-  const { courses, loading } = useCourses()
-  const course = courses.find((c) => c.id === courseId)
+  const { courses } = useCourses()
+  const { course, loading } = useCourse(courseId)
   const [round, setRound] = useState<ActiveRound | null>(null)
   const [conflict, setConflict] = useState<ActiveRound | null>(null)
   const [confirmQuit, setConfirmQuit] = useState(false)

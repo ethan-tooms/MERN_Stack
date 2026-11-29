@@ -3,14 +3,13 @@ import { Link, useParams } from 'react-router'
 import { LazyCourseMap } from '../components/LazyCourseMap'
 import { Card, Eyebrow, StatTile, btnPrimary } from '../components/ui'
 import { coursePar, courseYards } from '../data/courses'
-import { useCourses, useRounds } from '../hooks/useData'
+import { useCourse, useRounds } from '../hooks/useData'
 import { formatDate, formatToPar, roundToPar, roundTotal } from '../lib/stats'
 
 export function CourseDetailPage() {
   const { id } = useParams()
-  const { courses, loading } = useCourses()
+  const { course, loading } = useCourse(id)
   const { rounds } = useRounds()
-  const course = courses.find((c) => c.id === id)
   if (loading) return null
   if (!course) {
     return (
