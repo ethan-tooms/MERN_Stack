@@ -5,6 +5,15 @@ import { Link } from 'react-router'
 import { coursePar } from '../data/courses'
 import type { Course } from '../types'
 
+// Map tiles. VITE_MAP_TILE_URL is the full raster tile address from the tile provider,
+// key included (e.g. CARTO's, set in web/.env and in the deploy workflow). Without it,
+// OpenStreetMap's own tiles are used, so the map always works.
+const TILE_URL = import.meta.env.VITE_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+const OSM_CREDIT = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+const TILE_CREDIT = TILE_URL.includes('carto')
+  ? `${OSM_CREDIT} &copy; <a href="https://carto.com/attributions">CARTO</a>`
+  : OSM_CREDIT
+
 interface Props {
   courses: Course[]
   center: { lat: number; lng: number }
@@ -43,14 +52,7 @@ export function CourseMap({ courses, center, showUser = true, selectedId, onSele
   return (
     <div className={`relative isolate overflow-hidden rounded-md border border-line ${className}`}>
       <MapContainer center={[center.lat, center.lng]} zoom={11} scrollWheelZoom={false} className="size-full">
-        {/* CARTO's CDN tiles (OpenStreetMap data): smaller and faster than tile.openstreetmap.org,
-            which asks apps not to rely on it. Four subdomains load tiles in parallel. */}
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-          url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png"
-          subdomains="abcd"
-          maxZoom={20}
-        />
+        <TileLayer attribution={TILE_CREDIT} url={TILE_URL} subdomains="abcd" />
         <FitBounds points={points} />
         <FlyTo target={selected ? [selected.lat, selected.lng] : null} />
         {showUser && (

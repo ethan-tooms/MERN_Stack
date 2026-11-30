@@ -120,6 +120,9 @@ jobs:
         env:
           VITE_API_URL: https://pinpointgolf.duckdns.org
           VITE_USE_MOCK: 'false'
+          # Course map tiles (CARTO raster URL with its key). Set under Settings → Secrets and
+          # variables → Actions → Variables. Empty = OpenStreetMap tiles.
+          VITE_MAP_TILE_URL: ${{ vars.MAP_TILE_URL }}
         run: npm run build
 
       - name: Configure SSH
