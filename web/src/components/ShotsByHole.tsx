@@ -43,7 +43,7 @@ export function ShotsByHole({ round }: { round: Round }) {
   const holeNo = (i: number) => round.holeNumbers?.[i] ?? i + 1
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)]">
       <ol className="divide-y divide-line border-y border-line">
         {holes.map((shots, i) => (
           <li key={i} className={`py-3 ${mapHole === i ? 'bg-mint-100/70' : ''} -mx-2 px-2`}>

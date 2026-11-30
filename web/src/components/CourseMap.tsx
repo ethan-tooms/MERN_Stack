@@ -43,9 +43,13 @@ export function CourseMap({ courses, center, showUser = true, selectedId, onSele
   return (
     <div className={`relative isolate overflow-hidden rounded-md border border-line ${className}`}>
       <MapContainer center={[center.lat, center.lng]} zoom={11} scrollWheelZoom={false} className="size-full">
+        {/* CARTO's CDN tiles (OpenStreetMap data): smaller and faster than tile.openstreetmap.org,
+            which asks apps not to rely on it. Four subdomains load tiles in parallel. */}
         <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+          url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png"
+          subdomains="abcd"
+          maxZoom={20}
         />
         <FitBounds points={points} />
         <FlyTo target={selected ? [selected.lat, selected.lng] : null} />

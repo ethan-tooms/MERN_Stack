@@ -31,7 +31,7 @@ export function CourseDetailPage() {
       <Link to="/courses" className="font-board inline-flex items-center gap-1.5 text-[15px] font-extrabold tracking-[0.08em] text-cream/75 uppercase hover:text-cream">
         <ArrowLeft className="size-4" /> All courses
       </Link>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <Card>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>

@@ -8,7 +8,7 @@ const heroSrc = (w: number, h: number) => `${HERO}&w=${w}&h=${h}`
 
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
-    <div className="grid min-h-screen bg-canvas lg:grid-cols-[1.05fr_1fr]">
+    <div className="grid min-h-screen grid-cols-[minmax(0,1fr)] bg-canvas lg:grid-cols-[1.05fr_1fr]">
       <aside className="relative hidden overflow-hidden bg-pine-950 lg:block">
         {/* <picture> with a desktop-only source: phones (where this panel is hidden) download nothing. */}
         <picture>

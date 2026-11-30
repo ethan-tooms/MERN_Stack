@@ -128,7 +128,7 @@ export function StatsPage() {
         <StatTile label="Greens in reg." value={gir === null ? '–' : `${Math.round(gir)}%`} sub="on in par minus 2" />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <Card>
           <div className="flex items-baseline justify-between gap-3">
             <h2 className={sectionTitle}>Score to par</h2>
