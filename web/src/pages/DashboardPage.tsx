@@ -18,7 +18,7 @@ export function DashboardPage() {
   const { user } = useAuth()
   const { coords, source, locate } = useUserLocation()
   const { courses: allCourses } = useCourses()
-  const { courses, loading: coursesLoading, error: coursesError } = useNearbyCourses(coords, source !== 'pending')
+  const { courses, loading: coursesLoading, error: coursesError } = useNearbyCourses(coords, true)
   const { rounds, error: roundsError } = useRounds()
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
@@ -77,7 +77,7 @@ export function DashboardPage() {
         </Link>
       )}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <Card>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
@@ -95,13 +95,13 @@ export function DashboardPage() {
             </label>
           </div>
 
-          <div className="mt-4 flex items-center justify-between gap-3 rounded-md bg-mint-100 px-4 py-2.5 text-sm text-ink-700 ring-1 ring-line">
+          <div className="mt-4 flex min-h-[3.75rem] items-center justify-between gap-3 rounded-md bg-mint-100 px-4 py-2.5 text-sm text-ink-700 ring-1 ring-line sm:min-h-0">
             <span>
               {source === 'pending' && 'Finding your location…'}
-              {source === 'sample' && "Location unavailable — showing courses near a sample location by UCF."}
+              {source === 'sample' && 'Location is off, so these are courses near UCF.'}
               {source === 'device' &&
                 (farAway
-                  ? 'No courses in our list near you yet — distances are from your current location.'
+                  ? 'No courses near you yet. Distances are from where you are.'
                   : 'Showing courses near your current location.')}
             </span>
             {source === 'sample' && (
@@ -120,7 +120,13 @@ export function DashboardPage() {
             onSelect={setSelected}
           />
 
-          <ul className="mt-4 space-y-2.5">
+          <ul className="mt-4 space-y-2.5" aria-busy={coursesLoading && !nearby.length}>
+            {/* Placeholder rows while the first list loads, so the cards below don't jump. */}
+            {coursesLoading &&
+              !nearby.length &&
+              Array.from({ length: 5 }, (_, i) => (
+                <li key={'ph' + i} aria-hidden="true" className="h-[74px] animate-pulse rounded-md border border-line bg-mint-100" />
+              ))}
             {nearby.map(({ course, miles }) => (
               <li
                 key={course.id}

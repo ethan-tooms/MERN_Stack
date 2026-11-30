@@ -56,9 +56,27 @@ export function useRounds() {
 
 export type LocationSource = 'pending' | 'device' | 'sample'
 
-/** Device location with a fallback to a sample spot near UCF. */
+const LAST_LOCATION_KEY = 'pinpoint.lastLocation'
+
+/** ~100 m precision: small GPS wobble doesn't change the value, so nothing reloads for it. */
+const roundCoords = (c: { lat: number; lng: number }) => ({ lat: +c.lat.toFixed(3), lng: +c.lng.toFixed(3) })
+
+function lastLocation(): { lat: number; lng: number } | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAST_LOCATION_KEY) ?? 'null')
+    return saved && Number.isFinite(saved.lat) && Number.isFinite(saved.lng) ? saved : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Device location with a fallback to a sample spot near UCF.
+ * coords is usable straight away: the last location this browser reported (or the sample spot),
+ * so pages don't wait for GPS, which can take several seconds. It updates when the device answers.
+ */
 export function useUserLocation() {
-  const [coords, setCoords] = useState(SAMPLE_LOCATION)
+  const [coords, setCoords] = useState(() => lastLocation() ?? SAMPLE_LOCATION)
   const [source, setSource] = useState<LocationSource>('pending')
 
   const locate = useCallback(() => {
@@ -69,11 +87,18 @@ export function useUserLocation() {
     setSource('pending')
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude })
+        const next = roundCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude })
+        try {
+          localStorage.setItem(LAST_LOCATION_KEY, JSON.stringify(next))
+        } catch {
+          /* private mode */
+        }
+        // Same object when unchanged, so effects that depend on lat/lng don't run again.
+        setCoords((c) => (c.lat === next.lat && c.lng === next.lng ? c : next))
         setSource('device')
       },
       () => {
-        setCoords(SAMPLE_LOCATION)
+        setCoords((c) => (lastLocation() ? c : SAMPLE_LOCATION))
         setSource('sample')
       },
       { timeout: 8000, maximumAge: 300000 },
