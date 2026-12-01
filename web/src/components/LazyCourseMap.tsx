@@ -8,22 +8,34 @@ const CourseMapInner = lazy(() =>
 const onPhone = () =>
   typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches
 
-export function LazyCourseMap(props: ComponentProps<typeof CourseMapInner>) {
+// Any of these means a person is using the page.
+const INTERACTIONS = ['pointermove', 'pointerdown', 'keydown', 'scroll', 'touchstart', 'wheel'] as const
+
+type Props = ComponentProps<typeof CourseMapInner> & {
+  /**
+   * Load the map on the visitor's first interaction (mouse move, touch, scroll, key) or the
+   * "Show map" button, on every screen size. For pages where the map is secondary: its tiles
+   * then never hold up the page's first paint (they were the slowest thing on the Courses page).
+   */
+  waitForInteraction?: boolean
+}
+
+export function LazyCourseMap({ waitForInteraction = false, ...props }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [show, setShow] = useState(false)
   const [phone] = useState(onPhone)
+  const onDemand = phone || waitForInteraction
 
   useEffect(() => {
     if (show) return
 
-    if (phone) {
-      // Phones: wait for the first scroll or touch, or a tap on the button
+    if (onDemand) {
+      // Phones (and pages that ask for it): wait for the first interaction, or a tap on the button
       const go = () => setShow(true)
-      window.addEventListener('scroll', go, { once: true, passive: true })
-      window.addEventListener('touchstart', go, { once: true, passive: true })
+      const events = phone && !waitForInteraction ? (['scroll', 'touchstart'] as const) : INTERACTIONS
+      for (const e of events) window.addEventListener(e, go, { once: true, passive: true })
       return () => {
-        window.removeEventListener('scroll', go)
-        window.removeEventListener('touchstart', go)
+        for (const e of events) window.removeEventListener(e, go)
       }
     }
 
@@ -41,14 +53,14 @@ export function LazyCourseMap(props: ComponentProps<typeof CourseMapInner>) {
     )
     io.observe(el)
     return () => io.disconnect()
-  }, [show, phone])
+  }, [show, phone, onDemand, waitForInteraction])
 
   const box = `${props.className ?? 'h-[360px]'} w-full rounded-2xl bg-black/[0.06]`
 
   if (!show) {
     return (
       <div ref={ref} className={`${box} grid place-items-center`}>
-        {phone && (
+        {onDemand && (
           <button type="button" onClick={() => setShow(true)} className={btnSecondary}>
             Show map
           </button>

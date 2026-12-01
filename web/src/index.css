@@ -1,6 +1,20 @@
 @import 'tailwindcss';
 
 /*
+  Archivo (variable: weight 400-900, width 62-112%), subset to the characters the site uses
+  (Basic Latin, Latin-1, dashes, quotes, arrows, minus). 67 KB instead of 88 KB.
+  Made from @fontsource-variable/archivo's latin wdth file with fontTools (subset + instancer).
+*/
+@font-face {
+  font-family: 'Archivo Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 900;
+  font-stretch: 62% 112%;
+  src: url('./assets/fonts/archivo-pinpoint.woff2') format('woff2-variations');
+}
+
+/*
   PinPoint — "Hand-Slotted Leaderboard" theme.
   Deep scoreboard green ground, cream board panels, white slotted number tiles,
   red for under par, ink for over par. Token names are kept from the previous

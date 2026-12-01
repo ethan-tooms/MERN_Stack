@@ -12,7 +12,7 @@ function inlineCss(): Plugin {
       handler(html, ctx) {
         if (!ctx.bundle) return html // dev server: do nothing
         // Preload the Latin Archivo file (with the width axis) so headings don't reflow when it arrives.
-        const font = Object.keys(ctx.bundle).find((f) => /archivo-latin-wdth-normal.*.woff2$/.test(f))
+        const font = Object.keys(ctx.bundle).find((f) => /archivo-pinpoint.*.woff2$/.test(f))
         if (font) {
           html = html.replace(
             '</title>',
