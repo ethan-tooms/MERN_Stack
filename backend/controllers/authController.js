@@ -109,6 +109,19 @@ exports.me = async (req, res) => {
   return res.status(200).json({ user: toUser(user)});
 }
 
+// POST /api/auth/refresh  (needs a token: requireAuth runs first in routes/auth.js)
+// 200 { token, user } — a new token with a full lifetime (JWT_EXPIRES_IN)
+// 401 bad/expired token (from requireAuth) · 404 account deleted
+// The phone app calls this on launch, when it comes back to the screen, and every so often
+// while open, so a round longer than the token's lifetime doesn't sign the golfer out.
+exports.refresh = async (req, res) => {
+  const user = await User.findById(req.user.id);
+  if (!user) {
+      return res.status(404).json({ error: 'User not found.' });
+  }
+  return res.status(200).json({ token: createToken(user), user: toUser(user) });
+}
+
 // Checks a code typed by the user against user[field] ('verifyCode' or 'resetCode').
 // A wrong guess is counted (and saved), so the code locks after too many tries.
 // Returns true only for the right, unexpired code.

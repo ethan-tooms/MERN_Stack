@@ -1,4 +1,4 @@
-/** Register. Sample data: creates the account locally (later api.register, #1). */
+/** Register (#1). The server emails a 6-digit code; the Verify screen finishes signing up. */
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { useState } from 'react'
@@ -13,7 +13,7 @@ import { colors, shadow } from '@/theme'
 type Form = { firstName: string; lastName: string; username: string; email: string; password: string; confirm: string }
 
 export default function Register() {
-  const { register, notify } = useApp()
+  const { register } = useApp()
   const insets = useSafeAreaInsets()
   const [form, setForm] = useState<Form>({ firstName: '', lastName: '', username: '', email: '', password: '', confirm: '' })
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({})
@@ -41,7 +41,7 @@ export default function Register() {
     setBusy(true)
     setError('')
     try {
-      // #1 POST /api/auth/register — creates the user in MongoDB and signs them in
+      // #1 POST /api/auth/register — creates the user and emails a code to verify the address
       await register({
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
@@ -49,8 +49,7 @@ export default function Register() {
         email: form.email.trim(),
         password: form.password,
       })
-      notify('Account created. Welcome to Pinpoint!')
-      router.replace('/courses')
+      router.replace({ pathname: '/verify', params: { login: form.username.trim(), email: form.email.trim() } })
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) setErrors({ username: 'That username is taken. Try another.' })
       else setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.')

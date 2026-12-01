@@ -353,6 +353,46 @@ exports.logShot = async (req, res) => {
     return res.status(201).json(hole.shots[hole.shots.length - 1]);
 
 };
+// DELETE /api/rounds/:id/holes/:holeNumber/shots/:shotId
+// 200 updated Round. Removes a shot logged by mistake (and its swing video), numbers the
+// hole's other shots 1, 2, 3… again, and if the hole was already scored takes one stroke off
+// (a hole left with no strokes goes back to unscored).
+// 400 hole not on the course · 404 round or shot not found
+exports.deleteShot = async (req, res) => {
+    const round = await findOwnedRound(req);
+    if (!round) return roundNotFound(res);
+
+    const holeNumber = parseHoleNumber(req.params.holeNumber);
+    const hole = round.score.find((h) => h.holeNumber === holeNumber);
+    if (!hole) {
+        return res.status(400).json({ error: 'That hole is not on this course.' });
+    }
+    const shot = hole.shots.find((s) => String(s._id) === req.params.shotId);
+    if (!shot) {
+        return res.status(404).json({ error: 'Shot not found.' });
+    }
+
+    const videoUrl = shot.videoUrl;
+    hole.shots.pull(shot._id);
+    hole.shots.forEach((s, i) => { s.shotNumber = i + 1; });
+
+    if (hole.strokes != null) {
+        const strokes = hole.strokes - 1;
+        if (strokes < 1) {
+            hole.strokes = null;
+            hole.putts = null;
+        } else {
+            hole.strokes = strokes;
+            hole.putts = Math.min(hole.putts ?? 0, strokes);
+        }
+    }
+    recalcTotals(round);
+    await round.save();
+    if (videoUrl) await videos.removeVideo(videoUrl);
+
+    return res.status(200).json(round);
+};
+
 // ---------------------------- Swing videos ----------------------------------
 
 const OUT_OF_SPACE = 'The server is out of space for videos right now. Please try again later.';
