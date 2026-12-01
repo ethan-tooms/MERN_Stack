@@ -1540,6 +1540,43 @@ describe('Course search with OpenStreetMap (Photon)', () => {
     expect(res.status).toBe(200);
   });
 
+  // Twin Rivers from sampleCourses was added by hand: no osm id, but holes with yards
+  test('a course we added by hand gets the osm id instead of a second copy', async () => {
+    await seedCourses();
+    fetchSpy.mockResolvedValue(photonAnswer([photonCourse('twin rivers golf club', 444, -81.177, 28.656)]));
+
+    const res = await request(app).get('/api/courses/search?q=twin');
+    expect(res.body.map((c) => c.courseName)).toEqual(['Twin Rivers Golf Club']);
+
+    const all = await Course.find({ courseName: /twin rivers/i });
+    expect(all.length).toBe(1);
+    expect(all[0].osm.id).toBe(444);
+    expect(all[0].holes[0].yards).toBe(405);   // the hand-added data is kept
+  });
+
+  test('searching again after linking still keeps one copy', async () => {
+    await seedCourses();
+    fetchSpy.mockResolvedValue(photonAnswer([photonCourse('Twin Rivers Golf Club', 444, -81.177, 28.656)]));
+    await request(app).get('/api/courses/search?q=twin');
+    await request(app).get('/api/courses/search?q=twin');
+    expect(await Course.countDocuments({ courseName: /twin rivers/i })).toBe(1);
+  });
+
+  test('same name but far away is a different course and is saved', async () => {
+    await seedCourses();
+    // About 30 km from the hand-added Twin Rivers
+    fetchSpy.mockResolvedValue(photonAnswer([photonCourse('Twin Rivers Golf Club', 555, -81.48, 28.656)]));
+    await request(app).get('/api/courses/search?q=twin');
+    expect(await Course.countDocuments({ courseName: /twin rivers/i })).toBe(2);
+  });
+
+  test('a different name close by is a different course and is saved', async () => {
+    await seedCourses();
+    fetchSpy.mockResolvedValue(photonAnswer([photonCourse('Twin Rivers Practice Range', 666, -81.177, 28.656)]));
+    await request(app).get('/api/courses/search?q=twin');
+    expect(await Course.countDocuments({ courseName: /twin rivers/i })).toBe(2);
+  });
+
   test('skips Photon results without a name', async () => {
     fetchSpy.mockResolvedValue(photonAnswer([photonCourse(undefined, 333, -81.5, 28.5)]));
     await request(app).get('/api/courses/search?q=golf');

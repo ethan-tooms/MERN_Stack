@@ -44,7 +44,7 @@ export function DashboardPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="font-board text-[15px] font-extrabold tracking-[0.12em] text-cream/75 uppercase">{greeting()},</p>
-          <h1 className="font-board mt-1 text-5xl leading-none font-black text-cream uppercase">{user?.name.split(' ')[0]}</h1>
+          <h1 className="font-board mt-1 min-h-12 text-5xl leading-none font-black text-cream uppercase">{user?.name.split(' ')[0]}</h1>
         </div>
         {/* The home course name arrives with the course list: hold its space so the page doesn't jump. */}
         {user?.homeCourseId && !active &&

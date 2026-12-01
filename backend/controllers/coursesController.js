@@ -38,17 +38,40 @@ exports.listNearby = async (req, res) => {
     return res.status(200).json(courses);
 }
 
+// A course we added by hand (no osm id) counts as the same course as an OSM result
+// when it has the same name (ignoring case) and is within this distance of it.
+const SAME_COURSE_KM = 2;
+const EARTH_RADIUS_KM = 6378.1;   // $centerSphere takes its radius in radians (km / earth radius)
+
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// The hand-added copy of an OSM result, or null if there isn't one
+const findHandAddedCopy = (c) => Course.findOne({
+    'osm.id': { $exists: false },
+    courseName: { $regex: `^${escapeRegex(c.courseName.trim())}$`, $options: 'i' },
+    location: { $geoWithin: { $centerSphere: [c.location.coordinates, SAME_COURSE_KM / EARTH_RADIUS_KM] } }
+});
+
 // Saves courses found on OpenStreetMap. One per osm type + id:
-// a course already saved is left as it is ($setOnInsert only writes when it's new)
+// a course already saved is left as it is ($setOnInsert only writes when it's new).
+// If we already added the same course by hand, it gets the osm id instead of a second
+// copy being saved: it keeps its holes and yards, and later searches match it by osm id.
 const cacheCourses = async (courses) => {
     if (courses.length === 0) return;
-        await Course.bulkWrite(courses.map((c) => ({
-        updateOne: {
-            filter: { 'osm.type': c.osm.type, 'osm.id': c.osm.id },
-            update: { $setOnInsert: c },
-            upsert: true
+    const ops = [];
+    const linked = new Set();   // hand-added courses already given an osm id in this batch
+    for (const c of courses) {
+        const osmFilter = { 'osm.type': c.osm.type, 'osm.id': c.osm.id };
+        // Only when this osm id isn't saved yet: the unique index allows one course per osm id
+        const copy = !(await Course.exists(osmFilter)) && await findHandAddedCopy(c);
+        if (copy && !linked.has(String(copy._id))) {
+            linked.add(String(copy._id));
+            ops.push({ updateOne: { filter: { _id: copy._id }, update: { $set: { osm: c.osm } } } });
+        } else {
+            ops.push({ updateOne: { filter: osmFilter, update: { $setOnInsert: c }, upsert: true } });
         }
-    })));
+    }
+    await Course.bulkWrite(ops);
 };
 
 // GET /api/courses/search?q=&lat=&lng=
