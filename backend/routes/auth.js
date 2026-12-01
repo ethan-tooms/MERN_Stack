@@ -18,4 +18,7 @@ router.post('/reset-password', auth.resetPassword);   // POST /api/auth/reset-pa
 // requireAuth checks the token first; auth.me only runs if it's valid
 router.get('/me', requireAuth, auth.me);   // GET /api/auth/me
 
+// Swap a still-valid token for a fresh one, so the apps stay signed in while in use
+router.post('/refresh', requireAuth, auth.refresh);   // POST /api/auth/refresh
+
 module.exports = router;

@@ -1797,3 +1797,110 @@ describe('POST /api/rounds/:id/holes/:holeNumber/shots/:shotId/video (swing vide
 afterAll(() => {
   fs.rmSync(videoDir, { recursive: true, force: true });
 });
+
+describe('POST /api/auth/refresh', () => {
+  test('returns a new working token and the user', async () => {
+    const token = await registerAndGetToken();
+    const res = await request(app).post('/api/auth/refresh').set(auth(token));
+    expect(res.status).toBe(200);
+    expect(typeof res.body.token).toBe('string');
+    expect(res.body.user.login).toBe('tester');
+    expect(res.body.user.password).toBeUndefined();
+    const me = await request(app).get('/api/auth/me').set(auth(res.body.token));
+    expect(me.status).toBe(200);
+  });
+
+  test('the new token lasts a full lifetime from now', async () => {
+    const token = await registerAndGetToken();
+    const old = jwt.decode(token);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 30 * 60 * 1000);
+    try {
+      const res = await request(app).post('/api/auth/refresh').set(auth(token));
+      expect(jwt.decode(res.body.token).exp).toBeGreaterThan(old.exp);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('returns 401 without a token or with an expired one', async () => {
+    expect((await request(app).post('/api/auth/refresh')).status).toBe(401);
+    const user = await User.create({ ...newUser, emailVerified: true });
+    const expired = jwt.sign({ sub: String(user._id) }, 'test-secret', { expiresIn: -10 });
+    expect((await request(app).post('/api/auth/refresh').set(auth(expired))).status).toBe(401);
+  });
+
+  test('returns 404 when the account no longer exists', async () => {
+    const token = await registerAndGetToken();
+    await User.deleteMany({});
+    expect((await request(app).post('/api/auth/refresh').set(auth(token))).status).toBe(404);
+  });
+});
+
+describe('DELETE /api/rounds/:id/holes/:holeNumber/shots/:shotId (delete a shot)', () => {
+  afterEach(async () => {
+    await Round.deleteMany({});
+    for (const f of videoFiles()) fs.rmSync(path.join(videoDir, f));
+  });
+
+  const logThree = async () => {
+    const { token, round } = await startRound();
+    const shots = [];
+    for (const club of ['Driver', '7i', 'PW']) {
+      shots.push((await request(app).post(`${holeUrl(round, 1)}/shots`).set(auth(token))
+        .send({ club, result: 'Pure' })).body);
+    }
+    return { token, round, shots };
+  };
+
+  test('removes the shot and numbers the others again', async () => {
+    const { token, round, shots } = await logThree();
+    const res = await request(app).delete(`${holeUrl(round, 1)}/shots/${shots[1]._id}`).set(auth(token));
+    expect(res.status).toBe(200);
+    const left = res.body.score[0].shots;
+    expect(left.map((s) => s.club)).toEqual(['Driver', 'PW']);
+    expect(left.map((s) => s.shotNumber)).toEqual([1, 2]);
+  });
+
+  test('takes a stroke off a scored hole and updates the totals', async () => {
+    const { token, round, shots } = await logThree();
+    await request(app).put(holeUrl(round, 1)).set(auth(token)).send({ strokes: 5, putts: 2 });
+    const res = await request(app).delete(`${holeUrl(round, 1)}/shots/${shots[0]._id}`).set(auth(token));
+    expect(res.body.score[0].strokes).toBe(4);
+    expect(res.body.score[0].putts).toBe(2);
+    expect(res.body.totalStrokes).toBe(4);
+  });
+
+  test('a scored hole left with no strokes goes back to unscored', async () => {
+    const { token, round } = await startRound();
+    const shot = (await request(app).post(`${holeUrl(round, 1)}/shots`).set(auth(token))
+      .send({ club: 'Driver', result: 'Pure' })).body;
+    await request(app).put(holeUrl(round, 1)).set(auth(token)).send({ strokes: 1, putts: 0 });
+    const res = await request(app).delete(`${holeUrl(round, 1)}/shots/${shot._id}`).set(auth(token));
+    expect(res.body.score[0].strokes).toBeNull();
+    expect(res.body.holesPlayed).toBe(0);
+  });
+
+  test('deletes the shot\'s swing video file', async () => {
+    const { token, round, url } = await roundWithShot();
+    await upload(url, token);
+    expect(videoFiles()).toHaveLength(1);
+    const shotId = url.split('/shots/')[1].split('/')[0];
+    const res = await request(app).delete(`${holeUrl(round, 1)}/shots/${shotId}`).set(auth(token));
+    expect(res.status).toBe(200);
+    expect(videoFiles()).toHaveLength(0);
+  });
+
+  test('returns 404 for an unknown shot or another user\'s round', async () => {
+    const { token, round, shots } = await logThree();
+    const missing = new mongoose.Types.ObjectId();
+    expect((await request(app).delete(`${holeUrl(round, 1)}/shots/${missing}`).set(auth(token))).status).toBe(404);
+    const other = await registerAndGetToken({ login: 'other', email: 'other@example.com' });
+    expect((await request(app).delete(`${holeUrl(round, 1)}/shots/${shots[0]._id}`).set(auth(other))).status).toBe(404);
+  });
+
+  test('returns 400 for a hole that is not on the course', async () => {
+    const { token, round, shots } = await logThree();
+    expect((await request(app).delete(`${holeUrl(round, 9)}/shots/${shots[0]._id}`).set(auth(token))).status).toBe(400);
+  });
+});

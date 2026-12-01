@@ -1,6 +1,6 @@
 /** Login (the first screen). */
 import { Ionicons } from '@expo/vector-icons'
-import { Redirect, router } from 'expo-router'
+import { Redirect, router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -11,9 +11,11 @@ import { useApp } from '@/state/app-state'
 import { colors, shadow } from '@/theme'
 
 export default function Login() {
-  const { user, ready, signIn, notify } = useApp()
+  const { user, ready, signIn } = useApp()
   const insets = useSafeAreaInsets()
-  const [username, setUsername] = useState('')
+  // Prefilled after a password reset
+  const params = useLocalSearchParams<{ login?: string }>()
+  const [username, setUsername] = useState(params.login ?? '')
   const [password, setPassword] = useState('')
   const [show, setShow] = useState(false)
   const [keep, setKeep] = useState(true)
@@ -31,7 +33,18 @@ export default function Login() {
       await signIn(username, password, keep) // #2 POST /api/auth/login
       router.replace('/courses')
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Something went wrong. Please try again.')
+      // Right password, but the sign-up code was never entered: go to the code screen
+      if (e instanceof ApiError && e.status === 403) {
+        router.push({
+          pathname: '/verify',
+          params: {
+            login: username.trim(),
+            notice: 'Verify your email to finish signing in. Enter the code we emailed you, or send a new one.',
+          },
+        })
+      } else {
+        setError(e instanceof ApiError ? e.message : 'Something went wrong. Please try again.')
+      }
     } finally {
       setBusy(false)
     }
@@ -64,7 +77,10 @@ export default function Login() {
           <Field
             label="Password"
             labelRight={
-              <Pressable accessibilityRole="button" onPress={() => notify('Password reset link sent.')} hitSlop={8}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push({ pathname: '/forgot', params: { login: username.trim() } })}
+                hitSlop={8}>
                 <T weight="bold" style={{ color: colors.green, marginBottom: 7 }}>
                   Forgot?
                 </T>

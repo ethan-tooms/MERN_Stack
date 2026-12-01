@@ -166,6 +166,11 @@ Changes from the current model:
 - **200** `{ "user": User }` · **401** · **404** `"User not found."`
 - Called on launch when "Keep me signed in" saved a token. Change: add `bag`.
 
+### 3b. 🆕 Refresh the sign-in: `POST /api/auth/refresh` 🔒
+
+- **200** `{ "token", "user": User }`: a new token with a full lifetime · **401** expired or bad token · **404** `"User not found."`
+- The phone app calls it on launch, when it comes back on screen and every 15 minutes while open, so a long round doesn't sign the golfer out.
+
 ### 4. 🔧 Update profile / bag: `PATCH /api/users/me` 🔒
 
 Send only what changed:
@@ -268,6 +273,12 @@ Sent by **Log shot** at the ball:
 - **201** the new shot: `{ "_id", "shotNumber", "club", "result", "location", "videoUrl": null, "loggedAt" }`.
   `shotNumber` = number of shots already on the hole + 1.
 - **400** missing `club` / bad `result` · **404** round not found
+
+### 10b. 🆕 Delete a shot: `DELETE /api/rounds/:id/holes/:holeNumber/shots/:shotId`
+
+- **200** the updated Round. The shot's swing video is deleted too, and the hole's other shots are numbered 1, 2, 3… again.
+- If the hole was already scored, one stroke comes off it (a hole left with no strokes goes back to unscored).
+- **400** hole not on the course · **404** round or shot not found
 
 ### 11. 🆕 End / finish round: `PATCH /api/rounds/:id`
 

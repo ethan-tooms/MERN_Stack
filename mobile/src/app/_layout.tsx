@@ -37,6 +37,9 @@ export default function RootLayout() {
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.pale } }}>
             <Stack.Screen name="index" />
             <Stack.Screen name="register" />
+            {/* Email codes: finish signing up, or reset a forgotten password */}
+            <Stack.Screen name="verify" />
+            <Stack.Screen name="forgot" />
             {/* Tab screens swap without a slide, like a tab bar */}
             <Stack.Screen name="courses" options={{ animation: 'none', gestureEnabled: false }} />
             <Stack.Screen name="rounds" options={{ animation: 'none', gestureEnabled: false }} />

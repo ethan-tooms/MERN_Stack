@@ -2,10 +2,10 @@
 import { Ionicons } from '@expo/vector-icons'
 import { Redirect, router } from 'expo-router'
 import { useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import type { Club, ShotResult } from '@/api'
+import type { Club, Shot, ShotResult } from '@/api'
 import { HoleMap } from '@/components/HoleMap'
 import { Button, Chip, Label, T } from '@/components/ui'
 import { useApp } from '@/state/app-state'
@@ -14,7 +14,7 @@ import { colors, radius, shadow } from '@/theme'
 const results: ShotResult[] = ['Pure', 'Fade', 'Draw', 'Fat', 'Thin']
 
 export default function Shots() {
-  const { active, hole, user, courses, logShot, saveHole, pendingVideo, setPendingVideo } = useApp()
+  const { active, hole, user, courses, logShot, deleteShot, saveHole, pendingVideo, setPendingVideo, waitingVideos } = useApp()
   const insets = useSafeAreaInsets()
   const bag = user?.bag ?? []
   const [club, setClub] = useState<Club>(bag.includes('7i') ? '7i' : bag[0])
@@ -34,6 +34,18 @@ export default function Shots() {
   function log() {
     // #10 api.logShot. The app state adds the phone's GPS position (where this shot finished).
     logShot({ club, result })
+  }
+
+  // #10b Remove a shot logged by mistake (asks first: its swing video goes too)
+  function confirmDelete(shot: Shot) {
+    Alert.alert(
+      `Delete shot ${shot.shotNumber}?`,
+      `${shot.club} · ${shot.result}${shot.videoUrl ? ', and its swing video' : ''}. The shots after it move up one.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => deleteShot(h!.holeNumber, shot._id) },
+      ],
+    )
   }
 
   function update() {
@@ -141,40 +153,58 @@ export default function Shots() {
 
           <View style={s.list}>
             {shots.length ? (
-              shots.map((shot) => (
-                <View key={shot._id} style={s.shotRow}>
-                  <View style={s.index}>
-                    <T weight="bold" style={{ color: colors.green }}>
-                      {shot.shotNumber}
-                    </T>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <T weight="bold" style={{ fontSize: 16 }}>
-                      {shot.club}
-                    </T>
-                    <T style={{ color: '#606c66' }}>{shot.result}</T>
-                  </View>
-                  {shot.videoUrl ? (
+              shots.map((shot) => {
+                // A video still on the phone (waiting to upload) plays from there
+                const waiting = waitingVideos[shot._id]
+                const video = waiting ?? shot.videoUrl
+                const saving = shot._id.startsWith('temp-')
+                return (
+                  <View key={shot._id} style={s.shotRow}>
+                    <View style={s.index}>
+                      <T weight="bold" style={{ color: colors.green }}>
+                        {shot.shotNumber}
+                      </T>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <T weight="bold" style={{ fontSize: 16 }}>
+                        {shot.club}
+                      </T>
+                      <T style={{ color: '#606c66' }}>
+                        {shot.result}
+                        {waiting ? ' · video waiting to upload' : ''}
+                      </T>
+                    </View>
+                    {video ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Watch swing video for shot ${shot.shotNumber}`}
+                        onPress={() =>
+                          router.push({ pathname: '/video', params: { url: video, title: `Shot ${shot.shotNumber} · ${shot.club}` } })
+                        }
+                        hitSlop={8}
+                        style={[s.watch, waiting && { backgroundColor: '#8a6d1f' }]}>
+                        <Ionicons name={waiting ? 'cloud-upload-outline' : 'play'} size={14} color={colors.white} />
+                        <T weight="bold" style={{ color: colors.white, fontSize: 12 }}>
+                          Swing
+                        </T>
+                      </Pressable>
+                    ) : (
+                      <T weight="bold" style={{ color: saving ? colors.faint : colors.green, fontSize: 12 }}>
+                        {saving ? 'Saving…' : 'Saved'}
+                      </T>
+                    )}
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`Watch swing video for shot ${shot.shotNumber}`}
-                      onPress={() =>
-                        router.push({ pathname: '/video', params: { url: shot.videoUrl!, title: `Shot ${shot.shotNumber} · ${shot.club}` } })
-                      }
+                      accessibilityLabel={`Delete shot ${shot.shotNumber}`}
+                      disabled={saving}
+                      onPress={() => confirmDelete(shot)}
                       hitSlop={8}
-                      style={s.watch}>
-                      <Ionicons name="play" size={14} color={colors.white} />
-                      <T weight="bold" style={{ color: colors.white, fontSize: 12 }}>
-                        Swing
-                      </T>
+                      style={[s.remove, saving && { opacity: 0.3 }]}>
+                      <Ionicons name="trash-outline" size={18} color="#b3261e" />
                     </Pressable>
-                  ) : (
-                    <T weight="bold" style={{ color: colors.green, fontSize: 12 }}>
-                      Saved
-                    </T>
-                  )}
-                </View>
-              ))
+                  </View>
+                )
+              })
             ) : (
               <T style={{ textAlign: 'center', color: '#6b7771', paddingVertical: 18 }}>No shots logged for this hole yet.</T>
             )}
@@ -209,5 +239,6 @@ const s = StyleSheet.create({
   video: { width: 58, minHeight: 56, borderRadius: 16, borderWidth: 1, borderColor: colors.green, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
   list: { marginTop: 16, borderRadius: 20, backgroundColor: colors.white, paddingHorizontal: 15, ...shadow },
   shotRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 1, borderBottomColor: '#e4e8e4' },
+  remove: { width: 34, height: 34, borderRadius: 10, backgroundColor: '#fbeceb', alignItems: 'center', justifyContent: 'center' },
   index: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#e8f1ea', alignItems: 'center', justifyContent: 'center' },
 })

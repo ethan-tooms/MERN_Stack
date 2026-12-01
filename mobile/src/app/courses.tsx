@@ -31,7 +31,7 @@ const errorText = (e: unknown, fallback: string) =>
   e instanceof ApiError ? e.message : fallback
 
 export default function Courses() {
-  const { user, rounds, startRound, notify } = useApp()
+  const { user, rounds, active, hole, startRound, notify } = useApp()
   const [starting, setStarting] = useState(false)
   const insets = useSafeAreaInsets()
   const [query, setQuery] = useState('')
@@ -140,7 +140,17 @@ export default function Courses() {
     <TabScreen
       active="play"
       footer={
-        selected && (
+        // A round already going (or picked back up after sign-in) comes first: starting
+        // another here would split it in two. End it from the scoring screen's menu.
+        active ? (
+          <View style={[s.sticky, { bottom: 78 + Math.max(insets.bottom, 10) - 10 }]}>
+            <Button
+              title={`Continue round · Hole ${active.score[hole]?.holeNumber ?? 1}`}
+              icon="play"
+              onPress={() => router.push('/scoring')}
+            />
+          </View>
+        ) : selected && (
           <View style={[s.sticky, { bottom: 78 + Math.max(insets.bottom, 10) - 10 }]}>
             <Button
               title={`Start round at ${selected.courseName.replace(/ (Golf Club|Golf Course|Country Club( Golf Course)?)$/, '')}`}
@@ -155,7 +165,7 @@ export default function Courses() {
       <View style={s.header}>
         <View style={{ flex: 1 }}>
           <T weight="medium" style={{ color: colors.muted, fontSize: 16 }}>
-            {greeting}, {user?.firstName ?? 'golfer'}
+            {greeting}, {user?.firstName ?? "golfer"}
           </T>
           <T weight="heading" style={s.h1}>
             Where are you playing?

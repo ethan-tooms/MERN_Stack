@@ -31,9 +31,30 @@ const id = encodeURIComponent
 export const api = {
   /* ---------- Auth and profile ---------- */
 
-  /** #1 Register → Create account. Logs the user in (returns a token). */
+  /**
+   * #1 Register → Create account. No token yet: the server emails a 6-digit code, and
+   * verifyEmail (#1b) signs the user in once it's entered.
+   */
   register: (input: RegisterInput) =>
-    request<AuthResponse>('POST', '/api/auth/register', input, { auth: false }),
+    request<{ message: string; user: User }>('POST', '/api/auth/register', input, { auth: false }),
+
+  /** #1b Code screen → Verify. Signs the user in (returns a token). */
+  verifyEmail: (login: string, code: string) =>
+    request<AuthResponse>('POST', '/api/auth/verify-email', { login: login.trim(), code: code.trim() }, { auth: false }),
+
+  /** #1c Code screen → Send a new code. Same message whether or not the account exists. */
+  resendCode: (login: string) =>
+    request<{ message: string }>('POST', '/api/auth/resend-code', { login: login.trim() }, { auth: false }).then((r) => r.message),
+
+  /** #2b Sign in → Forgot? Emails a 6-digit reset code. Same message whether or not the account exists. */
+  forgotPassword: (login: string) =>
+    request<{ message: string }>('POST', '/api/auth/forgot-password', { login: login.trim() }, { auth: false }).then((r) => r.message),
+
+  /** #2c Reset screen → Save new password (then the user signs in with it). */
+  resetPassword: (login: string, code: string, password: string) =>
+    request<{ message: string }>('POST', '/api/auth/reset-password', { login: login.trim(), code: code.trim(), password }, { auth: false }).then(
+      (r) => r.message,
+    ),
 
   /** #2 Login → Sign in. */
   login: (login: string, password: string) =>
@@ -41,6 +62,9 @@ export const api = {
 
   /** #3 App launch with a saved token, Profile header. */
   me: () => request<{ user: User }>('GET', '/api/auth/me').then((r) => r.user),
+
+  /** #3b Swap the saved token for a fresh one (keeps the app signed in while it's used). */
+  refresh: () => request<Omit<AuthResponse, 'message'>>('POST', '/api/auth/refresh'),
 
   /** #4 Profile → Save changes, or My bag ({ bag }). Send only changed fields. */
   updateProfile: (changes: ProfileUpdate) =>
@@ -96,6 +120,13 @@ export const api = {
 
   /** #12 Discard round, leave from hole 1, Round detail → Delete round. */
   deleteRound: (roundId: string) => request<void>('DELETE', `/api/rounds/${id(roundId)}`),
+
+  /** #13b Rounds started but not finished (to pick up after the app was closed or signed out). */
+  unfinishedRounds: () => request<Round[]>('GET', '/api/rounds?status=in-progress'),
+
+  /** #10b Shot logger → delete a shot logged by mistake. Returns the updated round. */
+  deleteShot: (roundId: string, holeNumber: number, shotId: string) =>
+    request<Round>('DELETE', `/api/rounds/${id(roundId)}/holes/${holeNumber}/shots/${id(shotId)}`),
 
   /** #13 Rounds tab, Stats, Courses badges. Newest first. */
   listRounds: () => request<Round[]>('GET', '/api/rounds?status=completed'),
