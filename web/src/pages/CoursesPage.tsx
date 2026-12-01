@@ -42,7 +42,7 @@ export function CoursesPage() {
       </div>
 
       <Card className="!p-2">
-        <LazyCourseMap className="h-[280px]" courses={list} center={coords} showUser={false} selectedId={selected} onSelect={setSelected} />
+        <LazyCourseMap waitForInteraction className="h-[280px]" courses={list} center={coords} showUser={false} selectedId={selected} onSelect={setSelected} />
       </Card>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
